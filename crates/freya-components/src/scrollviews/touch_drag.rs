@@ -7,7 +7,7 @@ use crate::scrollviews::{
     ScrollVector,
 };
 
-/// Logical pixels a touch moves before it drags, Android's touch slop, so taps can wobble.
+/// Touch movement in logical pixels allowed on either axis before a drag starts.
 const DRAG_THRESHOLD: f64 = 8.0;
 
 #[derive(Clone, Copy, PartialEq)]
