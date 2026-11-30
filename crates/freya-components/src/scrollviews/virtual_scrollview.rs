@@ -538,7 +538,10 @@ impl<D: PartialEq + 'static, B: Fn(VirtualItem, &D) -> Element + 'static> Compon
                 clicking_scrollbar.set_if_modified(None);
             }
 
-            if touch_drag.release(e.data()) && drag_scrolling {
+            if let PointerEventData::Touch(touch) = e.data()
+                && touch_drag.release(touch.finger_id)
+                && drag_scrolling
+            {
                 e.prevent_default();
                 let content = ScrollSize::new(inner_width, inner_height);
                 scroll_controller.release_drag(
@@ -624,7 +627,10 @@ impl<D: PartialEq + 'static, B: Fn(VirtualItem, &D) -> Element + 'static> Compon
         };
 
         let on_capture_global_pointer_move = move |e: Event<PointerEventData>| {
-            if drag_scrolling && let Some(delta) = touch_drag.movement(e.data()) {
+            if drag_scrolling
+                && let PointerEventData::Touch(touch) = e.data()
+                && let Some(delta) = touch_drag.movement(touch.finger_id, touch.global_location)
+            {
                 scroll_controller.drag(delta);
                 scroll_controller.scroll_to_y(rendered_position.y + delta.y);
                 scroll_controller.scroll_to_x(rendered_position.x + delta.x);
@@ -731,8 +737,10 @@ impl<D: PartialEq + 'static, B: Fn(VirtualItem, &D) -> Element + 'static> Compon
 
         let on_pointer_down = move |e: Event<PointerEventData>| {
             if drag_scrolling
+                && let PointerEventData::Touch(touch) = e.data()
                 && touch_drag.press(
-                    e.data(),
+                    touch.finger_id,
+                    touch.global_location,
                     rendered_position,
                     (inner_width, inner_height).into(),
                     (viewport_width, viewport_height).into(),
@@ -741,6 +749,8 @@ impl<D: PartialEq + 'static, B: Fn(VirtualItem, &D) -> Element + 'static> Compon
                 scroll_controller.begin_drag();
             }
         };
+
+        let on_touch_cancel = move |e: Event<TouchEventData>| touch_drag.cancel(e.finger_id);
 
         rect()
             .width(layout.width.clone())
@@ -764,7 +774,7 @@ impl<D: PartialEq + 'static, B: Fn(VirtualItem, &D) -> Element + 'static> Compon
             .on_global_key_up(on_global_key_up)
             .on_global_key_down(on_global_key_down)
             .on_pointer_down(on_pointer_down)
-            .on_touch_cancel(move |e: Event<TouchEventData>| touch_drag.cancel(&e))
+            .on_touch_cancel(on_touch_cancel)
             .child(
                 rect()
                     .width(container_width)

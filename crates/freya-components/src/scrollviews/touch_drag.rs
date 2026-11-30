@@ -124,26 +124,23 @@ impl TouchDrag {
     /// touching are ignored.
     pub fn press(
         &mut self,
-        data: &PointerEventData,
+        finger_id: u64,
+        origin: CursorPoint,
         position: ScrollPoint,
         content: ScrollSize,
         viewport: ScrollSize,
     ) -> bool {
-        let PointerEventData::Touch(touch) = data else {
-            return false;
-        };
-        let origin = touch.global_location;
         let current = self.gesture.peek().clone();
         if current
             .as_ref()
-            .is_some_and(|gesture| gesture.finger != touch.finger_id)
+            .is_some_and(|gesture| gesture.finger != finger_id)
         {
             return false;
         }
         let joined = current.filter(|gesture| gesture.owner.is_none() && gesture.origin == origin);
         let mut gesture = joined.unwrap_or(Gesture {
             origin,
-            finger: touch.finger_id,
+            finger: finger_id,
             candidates: Vec::new(),
             owner: None,
         });
@@ -161,16 +158,12 @@ impl TouchDrag {
     }
 
     /// Return how far to scroll, or `None` if this view does not have the drag.
-    pub fn movement(&mut self, data: &PointerEventData) -> Option<ScrollVector> {
-        let PointerEventData::Touch(touch) = data else {
-            return None;
-        };
-        let coords = touch.global_location;
+    pub fn movement(&mut self, finger_id: u64, coords: CursorPoint) -> Option<ScrollVector> {
         let (origin, owner) = {
             let mut gesture = self.gesture.write();
             let gesture = gesture
                 .as_mut()
-                .filter(|gesture| gesture.finger == touch.finger_id && gesture.includes(self.id))?;
+                .filter(|gesture| gesture.finger == finger_id && gesture.includes(self.id))?;
             let owner = match gesture.owner {
                 Some(owner) => owner,
                 None => {
@@ -196,12 +189,9 @@ impl TouchDrag {
     }
 
     /// End the touch and return whether this view had the drag.
-    pub fn release(&mut self, data: &PointerEventData) -> bool {
-        let PointerEventData::Touch(touch) = data else {
-            return false;
-        };
+    pub fn release(&mut self, finger_id: u64) -> bool {
         let (was_dragged, ends_gesture) = match self.gesture.peek().as_ref() {
-            Some(gesture) if gesture.finger == touch.finger_id && gesture.includes(self.id) => {
+            Some(gesture) if gesture.finger == finger_id && gesture.includes(self.id) => {
                 let was_dragged = gesture.owner == Some(self.id);
                 // The view with the drag clears it. Other views may not receive the release.
                 (was_dragged, was_dragged || gesture.owner.is_none())
@@ -216,12 +206,12 @@ impl TouchDrag {
     }
 
     /// End the touch without a release, like when the system cancels it.
-    pub fn cancel(&mut self, touch: &TouchEventData) {
+    pub fn cancel(&mut self, finger_id: u64) {
         let cancelled = self
             .gesture
             .peek()
             .as_ref()
-            .is_some_and(|gesture| gesture.finger == touch.finger_id);
+            .is_some_and(|gesture| gesture.finger == finger_id);
         if cancelled {
             self.gesture.set_if_modified(None);
             self.last.set_if_modified(None);
