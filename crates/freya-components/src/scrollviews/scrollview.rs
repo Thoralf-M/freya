@@ -300,7 +300,7 @@ impl Component for ScrollView {
 
         let on_wheel = move |e: Event<WheelEventData>| {
             // Only invert direction on deviced-sourced wheel events
-            let invert_direction = e.source.is_device()
+            let invert_direction = e.delta.is_device()
                 && (*pressing_shift.read() || invert_scroll_wheel)
                 && (!*pressing_shift.read() || !invert_scroll_wheel);
 
@@ -312,14 +312,14 @@ impl Component for ScrollView {
 
             // TODO(marc2332): Enable and test touchpad smooth scrolling in mac and windows
             let scroll_gesture =
-                TargetPlatform::get() == TargetPlatform::Linux && e.source == WheelSource::Pixel;
+                TargetPlatform::get() == TargetPlatform::Linux && e.delta == WheelDelta::Pixel;
             if scroll_gesture
                 && scroll_controller.scroll_gesture_phase(e.phase, (x_movement, y_movement).into())
             {
                 return;
             }
 
-            let animate = e.source == WheelSource::Line || scroll_gesture;
+            let animate = e.delta == WheelDelta::Line || scroll_gesture;
             if !animate {
                 scroll_controller.stop();
             }

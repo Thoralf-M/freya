@@ -8,10 +8,7 @@ use freya::prelude::*;
 const ICON: &[u8] = include_bytes!("./freya_icon.png");
 
 fn main() {
-    launch(
-        LaunchConfig::new()
-            .with_window(WindowConfig::new(app).with_icon(LaunchConfig::window_icon(ICON))),
-    )
+    launch(LaunchConfig::new().with_window(WindowConfig::new(app).with_icon_bytes(ICON)));
 }
 
 fn app() -> impl IntoElement {

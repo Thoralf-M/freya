@@ -238,19 +238,36 @@ impl WindowConfig {
         self
     }
 
-    /// Specify the Window icon. Use [`LaunchConfig::window_icon`] to load the icon from bytes.
+    /// Set the window icon. Use [`Self::with_icon_bytes`] to load it from image bytes.
+    pub fn with_icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Set the window icon from encoded image bytes.
+    ///
+    /// # Panics
+    /// Panics if the image cannot be decoded or cannot be used as an icon.
     ///
     /// # Example
     /// ```no_run
     /// # use freya::prelude::*;
-    /// const ICON: &[u8] = include_bytes!("../../../examples/freya_icon.png");
-    ///
-    /// WindowConfig::new(app).with_icon(LaunchConfig::window_icon(ICON));
+    /// # fn configure(icon_bytes: &[u8]) {
+    /// WindowConfig::new(app).with_icon_bytes(icon_bytes);
+    /// # }
     /// # fn app() -> impl IntoElement { "" }
     /// ```
-    pub fn with_icon(mut self, icon: Icon) -> Self {
-        self.icon = Some(icon);
-        self
+    pub fn with_icon_bytes(self, bytes: &[u8]) -> Self {
+        let image = ImageReader::new(Cursor::new(bytes))
+            .with_guessed_format()
+            .expect("Failed to detect window icon format")
+            .decode()
+            .expect("Failed to decode window icon")
+            .into_rgba8();
+        let (width, height) = image.dimensions();
+        let icon =
+            RgbaIcon::new(image.into_raw(), width, height).expect("Failed to create window icon");
+        self.with_icon(icon.into())
     }
 
     /// Set the application ID for the Window, should match the `.desktop` file of your program.
@@ -382,22 +399,6 @@ impl Default for LaunchConfig {
 impl LaunchConfig {
     pub fn new() -> LaunchConfig {
         LaunchConfig::default()
-    }
-
-    /// Load a window icon from image bytes. Pass the result to [`WindowConfig::with_icon`].
-    pub fn window_icon(icon: &[u8]) -> Icon {
-        let reader = ImageReader::new(Cursor::new(icon))
-            .with_guessed_format()
-            .expect("Cursor io never fails");
-        let image = reader
-            .decode()
-            .expect("Failed to open icon path")
-            .into_rgba8();
-        let (width, height) = image.dimensions();
-        let rgba = image.into_raw();
-        RgbaIcon::new(rgba, width, height)
-            .expect("Failed to open icon")
-            .into()
     }
 
     #[cfg(feature = "tray")]

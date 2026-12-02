@@ -66,7 +66,8 @@ fn virtual_scroll_view_large_offsets() {
                 name: WheelEventName::Wheel,
                 scroll: (0., -128.).into(),
                 cursor: (5., 5.).into(),
-                source: WheelSource::Line,
+                delta: WheelDelta::Line,
+                source: WheelSource::Wheel,
                 phase: TouchPhase::Moved,
             });
             test.sync_and_update();
@@ -201,7 +202,8 @@ pub fn virtual_scroll_view_smooth_scrolling() {
         name: WheelEventName::Wheel,
         scroll: (0., -300.).into(),
         cursor: (5., 5.).into(),
-        source: WheelSource::Line,
+        delta: WheelDelta::Line,
+        source: WheelSource::Wheel,
         phase: TouchPhase::Moved,
     });
     test.sync_and_update();

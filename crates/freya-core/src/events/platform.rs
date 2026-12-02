@@ -10,6 +10,7 @@ use crate::{
         data::{
             DragDecision,
             MouseButton,
+            WheelDelta,
             WheelSource,
         },
         name::EventName,
@@ -109,6 +110,7 @@ pub enum PlatformEvent {
         name: WheelEventName,
         scroll: CursorPoint,
         cursor: CursorPoint,
+        delta: WheelDelta,
         source: WheelSource,
         phase: TouchPhase,
     },
@@ -195,21 +197,24 @@ impl ragnarok::SourceEvent for PlatformEvent {
             ) => previous == button,
             (
                 Self::Wheel {
+                    name: WheelEventName::Wheel,
                     scroll: previous,
                     cursor: previous_cursor,
-                    source: WheelSource::Line,
+                    delta: WheelDelta::Line,
+                    source: previous_source,
                     phase: TouchPhase::Moved,
-                    ..
                 },
                 Self::Wheel {
+                    name: WheelEventName::Wheel,
                     scroll,
                     cursor,
-                    source: WheelSource::Line,
+                    delta: WheelDelta::Line,
+                    source,
                     phase: TouchPhase::Moved,
-                    ..
                 },
             ) => {
-                previous_cursor == cursor
+                previous_source == source
+                    && previous_cursor == cursor
                     && previous.x.partial_cmp(&0.0) == scroll.x.partial_cmp(&0.0)
                     && previous.y.partial_cmp(&0.0) == scroll.y.partial_cmp(&0.0)
                     && (previous.x + scroll.x).is_finite()

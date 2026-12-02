@@ -158,16 +158,16 @@ impl BrowserState {
     ) -> bool {
         let event = unsafe { &*event };
 
-        let (scale, source) = match event.delta_mode {
-            DOM_DELTA_LINE => (20., WheelSource::Line),
-            DOM_DELTA_PAGE => (400., WheelSource::Line),
+        let (scale, delta) = match event.delta_mode {
+            DOM_DELTA_LINE => (20., WheelDelta::Line),
+            DOM_DELTA_PAGE => (400., WheelDelta::Line),
             _ => {
                 // Not every browser reports wheels in line mode, a notch lands as one large pixel delta.
                 let dominant_delta = event.delta_x.abs().max(event.delta_y.abs());
                 if dominant_delta >= 40. {
-                    (1., WheelSource::Line)
+                    (1., WheelDelta::Line)
                 } else {
-                    (2., WheelSource::Pixel)
+                    (2., WheelDelta::Pixel)
                 }
             }
         };
@@ -176,7 +176,8 @@ impl BrowserState {
             name: WheelEventName::Wheel,
             scroll: CursorPoint::new(-event.delta_x * scale, -event.delta_y * scale),
             cursor: event.mouse.position(),
-            source,
+            delta,
+            source: WheelSource::Unknown,
             phase: TouchPhase::Moved,
         });
 

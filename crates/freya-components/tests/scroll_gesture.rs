@@ -37,7 +37,8 @@ fn wheel(test: &mut TestingRunner, phase: TouchPhase, delta: f64) {
         name: WheelEventName::Wheel,
         scroll: (0., delta).into(),
         cursor: (5., 5.).into(),
-        source: WheelSource::Pixel,
+        delta: WheelDelta::Pixel,
+        source: WheelSource::Finger,
         phase,
     });
     test.sync_and_update();

@@ -360,7 +360,8 @@ pub fn scroll_view_smooth_scrolling() {
         name: WheelEventName::Wheel,
         scroll: (0., -300.).into(),
         cursor: (5., 5.).into(),
-        source: WheelSource::Line,
+        delta: WheelDelta::Line,
+        source: WheelSource::Wheel,
         phase: TouchPhase::Moved,
     });
     test.sync_and_update();

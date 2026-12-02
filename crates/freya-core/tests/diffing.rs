@@ -1366,6 +1366,51 @@ fn effect_cascade_in_new_nodes_with_parent_effects() {
 }
 
 #[test]
+fn restored_siblings_inherit_parent_state() {
+    fn app() -> Element {
+        let mut visible = use_state(|| false);
+        let row_count = if *visible.read() { 128 } else { 0 };
+
+        rect()
+            .layer(5_i16)
+            .font_size(24.0)
+            .opacity(0.5)
+            .on_mouse_up(move |_| visible.toggle())
+            .children((0..row_count).map(|index| rect().key(index).child("Row")))
+            .into()
+    }
+
+    let mut runner = Runner::new(app);
+    let mut tree = Tree::default();
+    tree.apply_mutations(runner.sync_and_update(), 1.0);
+    let table = tree.listeners[&EventName::MouseUp][0];
+
+    runner.handle_event(
+        table,
+        EventName::MouseUp,
+        EventType::Mouse(MouseEventData::default()),
+        false,
+    );
+    tree.apply_mutations(runner.sync_and_update(), 1.0);
+    tree.verify_tree_integrity();
+
+    let rows = &tree.children[&table];
+    assert_eq!(rows.len(), 128);
+    for &row in rows {
+        let label = tree.children[&row][0];
+        assert_eq!(
+            tree.layer_state[&label].layer,
+            tree.layer_state[&table].layer + 2
+        );
+        assert_eq!(
+            tree.text_style_state[&label].font_size,
+            tree.text_style_state[&table].font_size
+        );
+        assert_eq!(&*tree.effect_state.get(&label).unwrap().opacities, &[0.5]);
+    }
+}
+
+#[test]
 fn modified_with_removed_sibling() {
     fn app() -> Element {
         let state = use_consume::<State<bool>>();

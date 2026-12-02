@@ -210,6 +210,7 @@ impl EmmitableEvent {
             PlatformEvent::Wheel {
                 name: platform_event_name,
                 scroll,
+                delta,
                 source,
                 phase,
                 cursor,
@@ -229,6 +230,7 @@ impl EmmitableEvent {
                     data: EventType::Wheel(WheelEventData::new(
                         scroll.x,
                         scroll.y,
+                        delta,
                         source,
                         phase,
                         global_location,

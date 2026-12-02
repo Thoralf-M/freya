@@ -45,6 +45,7 @@ use crate::{
         TextAlign,
         TextDecoration,
         TouchPhase,
+        WheelDelta,
         WheelEventData,
         WheelSource,
     },
@@ -434,7 +435,8 @@ impl AccessibilityTree {
                     data: EventType::Wheel(WheelEventData::new(
                         delta_x as f64,
                         delta_y as f64,
-                        WheelSource::Custom,
+                        WheelDelta::Custom,
+                        WheelSource::Unknown,
                         TouchPhase::Moved,
                         CursorPoint::default(),
                         CursorPoint::default(),

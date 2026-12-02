@@ -434,9 +434,9 @@ impl Tree {
         });
 
         // Run states cascades
-        let mut layer_cascades: Vec<NodeId> = Vec::new();
-        let mut effects_cascades: Vec<NodeId> = Vec::new();
-        let mut text_style_cascades: Vec<NodeId> = Vec::new();
+        let mut layer_cascades = FxHashSet::default();
+        let mut effect_cascades = FxHashSet::default();
+        let mut text_style_cascades = FxHashSet::default();
         let mut styled_nodes: FxHashSet<NodeId> = FxHashSet::default();
 
         #[cfg(debug_assertions)]
@@ -445,7 +445,6 @@ impl Tree {
         hotpath::measure_block!("dirty run", {
             for (node_id, flags) in dirty {
                 let element = self.elements.get(&node_id).unwrap();
-                let height_b = self.heights.get(&node_id).unwrap();
 
                 if flags.contains(DiffModifies::REORDER_LAYOUT) {
                     self.layout
@@ -510,62 +509,28 @@ impl Tree {
                     }
                 }
 
-                let handle_cascade = |cascades: &mut Vec<NodeId>| {
-                    // Skip scanning if we already know this node is the a root
-                    if cascades.iter_mut().any(|root| {
-                        let height_a = self.heights.get(root).unwrap();
-
-                        match height_a.cmp(height_b) {
-                            std::cmp::Ordering::Less => {
-                                self.balance_heights(&node_id, root) == Some(*root)
-                            }
-                            std::cmp::Ordering::Greater => {
-                                let balanced_root = self.balance_heights(root, &node_id);
-                                match balanced_root {
-                                    Some(r) if r == node_id => {
-                                        // If this node is ascendant than the
-                                        // current root we set it as the new root
-                                        *root = node_id;
-                                        true
-                                    }
-                                    _ => false,
-                                }
-                            }
-                            std::cmp::Ordering::Equal => false,
-                        }
-                    }) {
-                        return;
-                    }
-                    cascades.push(node_id);
-                };
-
                 if flags.intersects(DiffModifies::LAYER) {
-                    handle_cascade(&mut layer_cascades);
+                    layer_cascades.insert(node_id);
                 }
-                if flags.intersects(DiffModifies::EFFECT | DiffModifies::LAYER) {
-                    let element = self.elements.get(&node_id).unwrap();
-                    // Has data or the parent has state
-                    let run_cascade = element.effect().is_some()
+                if flags.intersects(DiffModifies::EFFECT | DiffModifies::LAYER)
+                    && (element.effect().is_some()
                         || self
                             .parents
                             .get(&node_id)
-                            .map(|parent| self.effect_state.contains_key(parent))
-                            .unwrap_or_default();
-                    if run_cascade {
-                        handle_cascade(&mut effects_cascades);
-                    }
+                            .is_some_and(|parent| self.effect_state.contains_key(parent)))
+                {
+                    effect_cascades.insert(node_id);
                 }
                 if flags.intersects(DiffModifies::TEXT_STYLE) {
-                    handle_cascade(&mut text_style_cascades);
+                    text_style_cascades.insert(node_id);
                 }
             }
         });
 
+        let mut buffer = VecDeque::new();
         hotpath::measure_block!("layer cascade", {
-            // Run the layer state
-            for layer_root in layer_cascades {
-                let mut buffer = VecDeque::new();
-                buffer.push_front(&layer_root);
+            for layer_root in Self::cascade_roots(&self.parents, &layer_cascades) {
+                buffer.push_front(layer_root);
 
                 while let Some(node_id) = buffer.pop_front() {
                     let element = self.elements.get(node_id).unwrap();
@@ -598,10 +563,8 @@ impl Tree {
         });
 
         hotpath::measure_block!("effect cascade", {
-            // Run the effect state
-            for effect_root in effects_cascades {
-                let mut buffer = VecDeque::new();
-                buffer.push_front(&effect_root);
+            for effect_root in Self::cascade_roots(&self.parents, &effect_cascades) {
+                buffer.push_front(effect_root);
 
                 while let Some(node_id) = buffer.pop_front() {
                     let element = self.elements.get(node_id).unwrap();
@@ -634,10 +597,8 @@ impl Tree {
         });
 
         hotpath::measure_block!("text style cascade", {
-            // Run the text style state
-            for text_style_root in text_style_cascades {
-                let mut buffer = VecDeque::new();
-                buffer.push_front(&text_style_root);
+            for text_style_root in Self::cascade_roots(&self.parents, &text_style_cascades) {
+                buffer.push_front(text_style_root);
 
                 while let Some(node_id) = buffer.pop_front() {
                     let element = self.elements.get(node_id).unwrap();
@@ -699,21 +660,21 @@ impl Tree {
         }
     }
 
-    /// Walk to the ancestor of `base` with the same height of `target`
-    fn balance_heights(&self, base: &NodeId, target: &NodeId) -> Option<NodeId> {
-        let target_height = self.heights.get(target)?;
-        let mut current = base;
-        loop {
-            if self.heights.get(current)? == target_height {
-                break;
+    /// Keep candidates that are not already covered by an ancestor's cascade.
+    fn cascade_roots<'a>(
+        parents: &'a FxHashMap<NodeId, NodeId>,
+        candidates: &'a FxHashSet<NodeId>,
+    ) -> impl Iterator<Item = &'a NodeId> {
+        candidates.iter().filter(move |node_id| {
+            let mut current = *node_id;
+            while let Some(parent) = parents.get(current) {
+                if candidates.contains(parent) {
+                    return false;
+                }
+                current = parent;
             }
-
-            let parent_current = self.parents.get(current);
-            if let Some(parent_current) = parent_current {
-                current = parent_current;
-            }
-        }
-        Some(*current)
+            true
+        })
     }
 
     #[allow(clippy::too_many_arguments)]

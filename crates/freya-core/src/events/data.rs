@@ -191,7 +191,7 @@ pub struct StyledEventData {
 }
 
 #[derive(Debug, Clone, PartialEq, Copy)]
-pub enum WheelSource {
+pub enum WheelDelta {
     /// Discrete line-based steps, usually from a mouse wheel.
     Line,
     /// Continuous pixel deltas, usually from a touchpad.
@@ -199,16 +199,31 @@ pub enum WheelSource {
     Custom,
 }
 
-impl WheelSource {
+impl WheelDelta {
     /// Whether the event came from a physical device rather than being synthesized from code.
     pub fn is_device(&self) -> bool {
         matches!(self, Self::Line | Self::Pixel)
     }
 }
 
+/// What physical device is driving a wheel event.
+#[derive(Debug, Clone, PartialEq, Copy)]
+pub enum WheelSource {
+    /// The platform does not report which device is scrolling.
+    Unknown,
+    /// A physical wheel, usually on a mouse (including tilting it sideways).
+    Wheel,
+    /// Fingers moving on a touchpad.
+    Finger,
+    /// The system is continuing a finger scroll after the fingers were lifted,
+    /// with decaying speed.
+    Momentum,
+}
+
 /// Data of a Wheel event.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WheelEventData {
+    pub delta: WheelDelta,
     pub source: WheelSource,
     pub phase: TouchPhase,
     pub delta_x: f64,
@@ -221,6 +236,7 @@ impl WheelEventData {
     pub fn new(
         delta_x: f64,
         delta_y: f64,
+        delta: WheelDelta,
         source: WheelSource,
         phase: TouchPhase,
         global_location: CursorPoint,
@@ -229,6 +245,7 @@ impl WheelEventData {
         Self {
             delta_x,
             delta_y,
+            delta,
             source,
             phase,
             global_location,
