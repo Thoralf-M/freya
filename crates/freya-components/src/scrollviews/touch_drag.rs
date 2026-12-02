@@ -21,7 +21,6 @@ struct Candidate {
 #[derive(Clone, PartialEq)]
 struct Gesture {
     origin: CursorPoint,
-    // The finger that started the touch, other fingers are ignored.
     finger: u64,
     // Inner scroll views come first.
     candidates: Vec<Candidate>,
