@@ -4,9 +4,15 @@ use std::time::{
 };
 
 use freya_core::prelude::*;
-use torin::prelude::Direction;
+use torin::prelude::{
+    CursorPoint,
+    Direction,
+};
 
-use crate::scrollviews::shared::get_corrected_scroll_position;
+use crate::scrollviews::{
+    shared::get_corrected_scroll_position,
+    velocity_tracker,
+};
 
 /// Logical scroll position in pixels.
 pub type ScrollPoint = euclid::Point2D<f64, ()>;
@@ -279,6 +285,9 @@ const FLING_MAX_SPEED: f64 = 8000.0;
 /// 120 is rather a workaround right now, its requires an integration that winit doesnt expose yet.
 const DRAG_MIN_SAMPLE_TIME: f64 = 1.0 / 120.0;
 
+/// Touch samples closer in time than this are merged into one.
+const SAMPLE_MERGE_TIME: Duration = Duration::from_millis(1);
+
 /// Maximum time since the last drag movement that still allows a fling.
 const FLING_RELEASE_TIMEOUT: Duration = Duration::from_millis(100);
 
@@ -307,6 +316,147 @@ pub(crate) struct SmoothDamp {
     position: ScrollPoint,
     velocity: ScrollVector,
     smooth_time: f64,
+    curve: Option<FlingCurve>,
+}
+
+/// How touch flings coast: along `OverScroller`'s spline, with a distance and duration for each
+/// release speed.
+///
+/// On Android, touch flings follow Android's own with [`TouchFling::ANDROID`]. Provide another one
+/// as a root context to change how flings coast, on any platform:
+///
+/// ```rust, no_run
+/// # use freya::prelude::*;
+/// fn app() -> impl IntoElement {
+///     use_hook(|| {
+///         provide_root_context(TouchFling {
+///             law: |speed| (speed * 0.5, 1.0),
+///             ..TouchFling::ANDROID
+///         })
+///     });
+///     ScrollView::new().child("Hello, World!")
+/// }
+/// ```
+#[derive(Clone, Copy)]
+pub struct TouchFling {
+    /// Distance in pixels and duration in seconds of a fling, for its release speed on one axis in
+    /// pixels per second.
+    pub law: fn(f64) -> (f64, f64),
+    /// Shape of the spline, as `OverScroller`'s `INFLEXION`, `START_TENSION` and `END_TENSION`.
+    pub inflexion: f64,
+    pub start_tension: f64,
+    pub end_tension: f64,
+}
+
+impl TouchFling {
+    /// Android's fling, as its `OverScroller`.
+    pub const ANDROID: Self = Self {
+        law: android_fling,
+        inflexion: 0.35,
+        start_tension: 0.5,
+        end_tension: 1.0,
+    };
+
+    fn get() -> Option<Self> {
+        try_consume_root_context::<Self>()
+            .or_else(|| (TargetPlatform::get() == TargetPlatform::Android).then_some(Self::ANDROID))
+    }
+}
+
+/// `OverScroller`'s fling distance and duration for a release speed, with Android's friction
+/// (`ViewConfiguration.getScrollFriction()`) and deceleration rate, at 160 dpi.
+fn android_fling(speed: f64) -> (f64, f64) {
+    const INFLEXION: f64 = 0.35;
+    let physical_coefficient = 9.80665 * 39.37 * 160.0 * 0.84;
+    let friction = 0.015 * physical_coefficient;
+    let deceleration_rate = 0.78f64.ln() / 0.9f64.ln();
+    let l = (INFLEXION * speed.abs() / friction).ln();
+    let duration = (l / (deceleration_rate - 1.0)).exp();
+    let distance = friction * (deceleration_rate / (deceleration_rate - 1.0) * l).exp();
+    (distance, duration)
+}
+
+/// A touch fling along `OverScroller`'s spline, each axis on its own.
+#[derive(Clone, Copy)]
+struct FlingCurve {
+    from: ScrollPoint,
+    /// The whole fling, which can go past the end of the content.
+    delta: ScrollVector,
+    /// Where it stops: `from + delta` held to the content.
+    end: ScrollPoint,
+    /// Duration of each axis in seconds, 0 for an axis that does not fling.
+    duration: ScrollVector,
+    elapsed: f64,
+    spline: Spline,
+}
+
+impl FlingCurve {
+    /// Position and velocity after `elapsed`, and whether both axes finished.
+    fn sample(&self) -> (ScrollPoint, ScrollVector, bool) {
+        let axis = |from: f64, delta: f64, end: f64, duration: f64| {
+            if duration <= 0.0 {
+                return (end, 0.0, true);
+            }
+            let progress = (self.elapsed / duration).min(1.0);
+            let (distance, speed) = self.spline.at(progress);
+            let position = (from + delta * distance).clamp(from.min(end), from.max(end));
+            (position, delta * speed / duration, progress >= 1.0)
+        };
+        let (x, velocity_x, done_x) = axis(self.from.x, self.delta.x, self.end.x, self.duration.x);
+        let (y, velocity_y, done_y) = axis(self.from.y, self.delta.y, self.end.y, self.duration.y);
+        (
+            ScrollPoint::new(x, y),
+            ScrollVector::new(velocity_x, velocity_y),
+            done_x && done_y,
+        )
+    }
+}
+
+/// `OverScroller`'s `SPLINE_POSITION`: a cubic spline tabled at 100 points, as Android does.
+#[derive(Clone, Copy)]
+struct Spline([f64; Spline::POINTS + 1]);
+
+impl Spline {
+    const POINTS: usize = 100;
+
+    fn new(fling: &TouchFling) -> Self {
+        let p1 = fling.start_tension * fling.inflexion;
+        let p2 = 1.0 - fling.end_tension * (1.0 - fling.inflexion);
+        let mut table = [0.0; Self::POINTS + 1];
+        let mut x_min = 0.0;
+        for (i, slot) in table.iter_mut().take(Self::POINTS).enumerate() {
+            let alpha = i as f64 / Self::POINTS as f64;
+            let mut x_max = 1.0;
+            let (mut x, mut coef);
+            loop {
+                x = x_min + (x_max - x_min) / 2.0;
+                coef = 3.0 * x * (1.0 - x);
+                let tx = coef * ((1.0 - x) * p1 + x * p2) + x * x * x;
+                if (tx - alpha).abs() < 1e-5 {
+                    break;
+                }
+                if tx > alpha {
+                    x_max = x;
+                } else {
+                    x_min = x;
+                }
+            }
+            *slot = coef * ((1.0 - x) * fling.start_tension + x) + x * x * x;
+        }
+        table[Self::POINTS] = 1.0;
+        Self(table)
+    }
+
+    /// The share of the distance covered at `progress`, and its slope, interpolated as Android.
+    fn at(&self, progress: f64) -> (f64, f64) {
+        let points = Self::POINTS as f64;
+        let progress = progress.clamp(0.0, 1.0);
+        let index = ((points * progress) as usize).min(Self::POINTS - 1);
+        let (t_inf, t_sup) = (index as f64 / points, (index + 1) as f64 / points);
+        let (d_inf, d_sup) = (self.0[index], self.0[index + 1]);
+        let slope = (d_sup - d_inf) / (t_sup - t_inf);
+        (d_inf + (progress - t_inf) * slope, slope)
+    }
 }
 
 impl SmoothDamp {
@@ -316,6 +466,7 @@ impl SmoothDamp {
             position: ScrollPoint::zero(),
             velocity: ScrollVector::zero(),
             smooth_time: TargetPlatform::Unknown.scroll_smoothing_time(),
+            curve: None,
         }
     }
 
@@ -325,6 +476,22 @@ impl SmoothDamp {
 
     /// Returns whether it has settled onto `target`.
     fn advance(&mut self, target: ScrollPoint, elapsed_seconds: f64) -> bool {
+        if let Some(mut curve) = self.curve.take() {
+            // A scroll by code moved the target elsewhere, so it smooths towards it instead.
+            if (curve.end - target).length() < 1.0 {
+                curve.elapsed += elapsed_seconds;
+                let (position, velocity, done) = curve.sample();
+                if done || (position - curve.end).length() < SETTLE_DISTANCE {
+                    self.position = (target - self.origin).to_point();
+                    self.velocity = ScrollVector::zero();
+                    return true;
+                }
+                self.position = (position - self.origin).to_point();
+                self.velocity = velocity;
+                self.curve = Some(curve);
+                return false;
+            }
+        }
         let target = (target - self.origin).to_point();
         let omega = 2.0 / self.smooth_time;
         let decay = (-omega * elapsed_seconds).exp();
@@ -347,10 +514,12 @@ impl SmoothDamp {
 }
 
 /// Velocity tracked while the content is dragged, to fling with on release.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Drag {
     velocity: ScrollVector,
     last_move: Instant,
+    /// Touch samples: when each happened and where the finger was, flipped to scroll coordinates.
+    samples: Vec<(Instant, ScrollVector)>,
 }
 
 impl Default for Drag {
@@ -358,6 +527,7 @@ impl Default for Drag {
         Self {
             velocity: ScrollVector::zero(),
             last_move: Instant::now(),
+            samples: Vec::new(),
         }
     }
 }
@@ -373,6 +543,37 @@ impl Drag {
         let velocity = (delta / elapsed_seconds).with_max_length(FLING_MAX_SPEED);
         self.velocity = self.velocity.lerp(velocity, 0.5);
         self.last_move = now;
+    }
+
+    fn sample(&mut self, location: CursorPoint, time: Instant) {
+        let position = ScrollVector::new(-location.x, -location.y);
+        // Moves delivered together, stamped with their arrival time, count as one.
+        if let Some(last) = self.samples.last_mut()
+            && time.saturating_duration_since(last.0) < SAMPLE_MERGE_TIME
+        {
+            *last = (time, position);
+            return;
+        }
+        if self.samples.len() == velocity_tracker::HISTORY_SIZE {
+            self.samples.remove(0);
+        }
+        self.samples.push((time, position));
+    }
+
+    /// Velocity of the touch samples at a release at `time`, `None` when it has none.
+    fn touch_velocity(&self, time: Instant) -> Option<ScrollVector> {
+        let (start, _) = *self.samples.first()?;
+        let nanos = |at: Instant| at.saturating_duration_since(start).as_nanos() as i64;
+        let fit = velocity_tracker::velocity(
+            self.samples
+                .iter()
+                .map(|(at, offset)| (nanos(*at), offset.x, offset.y)),
+            Some(nanos(time)),
+        )?;
+        Some(ScrollVector::new(
+            fit.vx.clamp(-FLING_MAX_SPEED, FLING_MAX_SPEED),
+            fit.vy.clamp(-FLING_MAX_SPEED, FLING_MAX_SPEED),
+        ))
     }
 }
 
@@ -399,6 +600,8 @@ impl ScrollController {
             damp.smooth_time = smooth_time;
             if let Some(velocity) = velocity {
                 damp.velocity = velocity;
+            } else {
+                damp.curve = None;
             }
             if !is_animating {
                 damp.origin = current;
@@ -452,7 +655,12 @@ impl ScrollController {
             TouchPhase::Ended => {
                 let bounds = *self.bounds.peek();
                 if let Some((content, viewport)) = bounds {
-                    self.release_drag(self.animated_position(self.position()), content, viewport);
+                    self.release_drag(
+                        self.animated_position(self.position()),
+                        content,
+                        viewport,
+                        Instant::now(),
+                    );
                 }
                 self.drag.set(Drag::default());
                 return true;
@@ -471,7 +679,7 @@ impl ScrollController {
         let caught_velocity = self.stop();
         self.drag.set(Drag {
             velocity: caught_velocity,
-            last_move: Instant::now(),
+            ..Drag::default()
         });
     }
 
@@ -481,12 +689,84 @@ impl ScrollController {
         self.drag.write().track(delta);
     }
 
-    /// Ends a drag, flinging when it was fast enough to be a flick and still moving.
-    pub fn release_drag(&mut self, from: ScrollPoint, content: ScrollSize, viewport: ScrollSize) {
-        let drag = *self.drag.peek();
-        let velocity = drag.velocity;
-        if velocity.length() < FLING_MIN_SPEED || drag.last_move.elapsed() >= FLING_RELEASE_TIMEOUT
-        {
+    /// Records where the dragging finger was at `time`, to fling at its velocity on release.
+    pub fn track_touch(&mut self, location: CursorPoint, time: Instant) {
+        self.drag.write().sample(location, time);
+    }
+
+    /// Ends a drag released at `time`, flinging when it was fast enough to be a flick and still
+    /// moving.
+    pub fn release_drag(
+        &mut self,
+        from: ScrollPoint,
+        content: ScrollSize,
+        viewport: ScrollSize,
+        time: Instant,
+    ) {
+        let drag = self.drag.peek().clone();
+        if !drag.samples.is_empty() {
+            if let Some(velocity) = drag.touch_velocity(time) {
+                match TouchFling::get() {
+                    Some(fling) => self.fling_curve(from, velocity, fling, content, viewport),
+                    None => self.fling(from, velocity, content, viewport),
+                }
+            }
+            return;
+        }
+        if drag.last_move.elapsed() < FLING_RELEASE_TIMEOUT {
+            self.fling(from, drag.velocity, content, viewport);
+        }
+    }
+
+    /// Flings along `fling`'s curve, each axis on its own when faster than [`FLING_MIN_SPEED`].
+    fn fling_curve(
+        &mut self,
+        from: ScrollPoint,
+        velocity: ScrollVector,
+        fling: TouchFling,
+        content: ScrollSize,
+        viewport: ScrollSize,
+    ) {
+        let axis = |speed: f64| {
+            if speed.abs() > FLING_MIN_SPEED {
+                let (distance, duration) = (fling.law)(speed.abs());
+                (distance * speed.signum(), duration)
+            } else {
+                (0.0, 0.0)
+            }
+        };
+        let ((delta_x, duration_x), (delta_y, duration_y)) = (axis(velocity.x), axis(velocity.y));
+        if duration_x <= 0.0 && duration_y <= 0.0 {
+            return;
+        }
+
+        let delta = ScrollVector::new(delta_x, delta_y);
+        let projected = from + delta;
+        let end = ScrollPoint::new(
+            get_corrected_scroll_position(content.width, viewport.width, projected.x),
+            get_corrected_scroll_position(content.height, viewport.height, projected.y),
+        );
+        self.damp.write().curve = Some(FlingCurve {
+            from,
+            delta,
+            end,
+            duration: ScrollVector::new(duration_x, duration_y),
+            elapsed: 0.0,
+            spline: Spline::new(&fling),
+        });
+        self.start(from, Some(velocity), duration_x.max(duration_y) / 3.0);
+        self.scroll_to_x(end.x);
+        self.scroll_to_y(end.y);
+    }
+
+    fn fling(
+        &mut self,
+        from: ScrollPoint,
+        velocity: ScrollVector,
+        content: ScrollSize,
+        viewport: ScrollSize,
+    ) {
+        if velocity.length() < FLING_MIN_SPEED {
             return;
         }
 
@@ -517,9 +797,73 @@ impl ScrollController {
         }
 
         let velocity = self.damp.peek().velocity;
-        if velocity != ScrollVector::zero() {
-            self.damp.write().velocity = ScrollVector::zero();
+        if velocity != ScrollVector::zero() || self.damp.peek().curve.is_some() {
+            let mut damp = self.damp.write();
+            damp.velocity = ScrollVector::zero();
+            damp.curve = None;
         }
         velocity
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{
+        Duration,
+        Instant,
+    };
+
+    use torin::prelude::CursorPoint;
+
+    use super::{
+        Drag,
+        Spline,
+        TouchFling,
+        android_fling,
+    };
+
+    /// Moves delivered together carry nearly the same arrival time; read one by one they would
+    /// give a huge speed.
+    #[test]
+    fn moves_delivered_together_count_as_one() {
+        let start = Instant::now();
+        let mut drag = Drag::default();
+        for (micros, y) in [(0, 0.), (5, 8.), (8_000, 16.), (8_005, 24.)] {
+            drag.sample(
+                CursorPoint::new(0., y),
+                start + Duration::from_micros(micros),
+            );
+        }
+        let velocity = drag
+            .touch_velocity(start + Duration::from_millis(12))
+            .unwrap();
+        assert!((velocity.y + 2000.).abs() < 1., "{velocity:?}");
+    }
+
+    /// `SPLINE_POSITION` of `OverScroller`, at a few points.
+    #[test]
+    fn android_spline_matches_overscroller() {
+        let spline = Spline::new(&TouchFling::ANDROID);
+        for (progress, share) in [(0.1, 0.274), (0.5, 0.858), (0.9, 0.996)] {
+            let (at, _) = spline.at(progress);
+            assert!((at - share).abs() < 2e-3, "{progress}: {at}");
+        }
+    }
+
+    /// `SplineOverScroller`'s `getSplineFlingDistance` and `getSplineFlingDuration` (ms, truncated).
+    #[test]
+    fn android_fling_matches_overscroller() {
+        for (speed, distance, duration_ms) in [
+            (1000.0, 194.31, 555),
+            (4000.0, 2156.95, 1540),
+            (8000.0, 7186.36, 2566),
+        ] {
+            let (d, t) = android_fling(speed);
+            assert!(
+                (d - distance).abs() < distance * 1e-4,
+                "{speed}: {d} vs {distance}"
+            );
+            assert_eq!((t * 1000.0) as i32, duration_ms, "{speed}");
+        }
     }
 }

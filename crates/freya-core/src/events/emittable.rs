@@ -137,6 +137,7 @@ impl EmmitableEvent {
                 finger_id,
                 phase,
                 force,
+                time,
                 ..
             } if name.is_pointer_enter()
                 || name.is_left()
@@ -157,6 +158,7 @@ impl EmmitableEvent {
                     finger_id,
                     phase,
                     force,
+                    time,
                 )));
 
                 Self {
@@ -245,6 +247,7 @@ impl EmmitableEvent {
                 finger_id,
                 phase,
                 force,
+                time,
                 ..
             } => {
                 let global_location = location / scale_factor;
@@ -259,6 +262,7 @@ impl EmmitableEvent {
                     finger_id,
                     phase,
                     force,
+                    time,
                 ));
 
                 Self {

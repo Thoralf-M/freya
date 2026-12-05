@@ -298,6 +298,7 @@ impl Component for ScrollView {
                     corrected_position(scroll_controller.position()),
                     content,
                     viewport,
+                    touch.time,
                 );
             }
         };
@@ -373,6 +374,7 @@ impl Component for ScrollView {
                 && let PointerEventData::Touch(touch) = e.data()
                 && let Some(delta) = touch_drag.movement(touch.finger_id, touch.global_location)
             {
+                scroll_controller.track_touch(touch.global_location, touch.time);
                 scroll_controller.drag(delta);
                 let position = corrected_position(scroll_controller.position());
                 scroll_controller.scroll_to_y(position.y + delta.y);
@@ -468,6 +470,7 @@ impl Component for ScrollView {
                 )
             {
                 scroll_controller.begin_drag();
+                scroll_controller.track_touch(touch.global_location, touch.time);
             }
         };
 

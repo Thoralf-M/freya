@@ -452,7 +452,7 @@ impl ApplicationHandler for WinitRenderer {
         window_id: winit::window::WindowId,
         event: winit::event::WindowEvent,
     ) {
-        self.process_window_event(event_loop, window_id, event);
+        self.process_window_event(event_loop, window_id, Instant::now(), event);
     }
 }
 
@@ -767,6 +767,7 @@ impl WinitRenderer {
         &mut self,
         event_loop: &dyn winit::event_loop::ActiveEventLoop,
         window_id: winit::window::WindowId,
+        time: Instant,
         event: winit::event::WindowEvent,
     ) {
         if let WindowEvent::DataTransferReceived { id, serial, value } = &event
@@ -1237,6 +1238,7 @@ impl WinitRenderer {
                         finger_id,
                         phase: map_winit_touch_phase(phase),
                         force: force.map(map_winit_touch_force),
+                        time,
                     }]);
                 }
                 WindowEvent::PointerButton {
@@ -1362,6 +1364,7 @@ impl WinitRenderer {
                             finger_id,
                             phase: map_winit_touch_phase(TouchPhase::Cancelled),
                             force: None,
+                            time,
                         }]);
                     }
                 }
@@ -1389,6 +1392,7 @@ impl WinitRenderer {
                         finger_id,
                         phase: map_winit_touch_phase(TouchPhase::Moved),
                         force: force.map(map_winit_touch_force),
+                        time,
                     }]);
                 }
                 WindowEvent::PointerMoved { position, .. } => {

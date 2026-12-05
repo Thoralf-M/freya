@@ -4,6 +4,7 @@ mod scrollview;
 mod shared;
 mod touch_drag;
 mod use_scroll_controller;
+mod velocity_tracker;
 mod virtual_scrollview;
 
 pub use scrollbar::*;

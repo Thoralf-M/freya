@@ -184,6 +184,7 @@ fn touch_events() {
         finger_id: 0,
         phase: TouchPhase::Started,
         force: None,
+        time: std::time::Instant::now(),
     });
     test.sync_and_update();
 
@@ -195,6 +196,7 @@ fn touch_events() {
         finger_id: 0,
         phase: TouchPhase::Started,
         force: None,
+        time: std::time::Instant::now(),
     });
     test.sync_and_update();
 
@@ -206,6 +208,7 @@ fn touch_events() {
         finger_id: 0,
         phase: TouchPhase::Started,
         force: None,
+        time: std::time::Instant::now(),
     });
     test.sync_and_update();
 
@@ -217,6 +220,7 @@ fn touch_events() {
         finger_id: 0,
         phase: TouchPhase::Started,
         force: None,
+        time: std::time::Instant::now(),
     });
     test.sync_and_update();
 
@@ -251,6 +255,7 @@ fn pointer_events() {
         finger_id: 0,
         phase: TouchPhase::Started,
         force: None,
+        time: std::time::Instant::now(),
     });
     test.sync_and_update();
 
@@ -271,6 +276,7 @@ fn pointer_events() {
         finger_id: 0,
         phase: TouchPhase::Started,
         force: None,
+        time: std::time::Instant::now(),
     });
     test.sync_and_update();
 

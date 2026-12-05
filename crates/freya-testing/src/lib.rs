@@ -724,6 +724,7 @@ impl TestingRunner {
             finger_id: 0,
             phase: TouchPhase::Started,
             force: None,
+            time: std::time::Instant::now(),
         });
         self.sync_and_update();
     }
@@ -736,6 +737,7 @@ impl TestingRunner {
             finger_id: 0,
             phase: TouchPhase::Moved,
             force: None,
+            time: std::time::Instant::now(),
         });
         self.sync_and_update();
     }
@@ -758,6 +760,7 @@ impl TestingRunner {
             finger_id: 0,
             phase: TouchPhase::Ended,
             force: None,
+            time: std::time::Instant::now(),
         });
         self.sync_and_update();
     }

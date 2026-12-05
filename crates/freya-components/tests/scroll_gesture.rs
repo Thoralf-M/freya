@@ -1,4 +1,7 @@
-use std::time::Duration;
+use std::time::{
+    Duration,
+    Instant,
+};
 
 use freya::prelude::*;
 use freya_testing::prelude::*;
@@ -101,12 +104,17 @@ fn android_touch_fling() {
             controller.scroll_to_y(2250.);
             test.sync_and_update();
 
-            test.press_touch_at((100., 250.));
+            // 10 px every 8 ms, as on a 120 Hz screen
+            let start = Instant::now();
+            let at = |step: u32| start + Duration::from_millis(8) * step;
+            timed_touch(&mut test, TouchEventName::TouchStart, (100., 250.), at(0));
             for step in 1..=3 {
-                test.move_touch_to((100., 250. + direction * step as f64 * 10.));
+                let y = 250. + direction * step as f64 * 10.;
+                timed_touch(&mut test, TouchEventName::TouchMove, (100., y), at(step));
             }
             let before_release = position(&test, controller).0;
-            test.release_touch_at((100., 250. + direction * 30.));
+            let y = 250. + direction * 30.;
+            timed_touch(&mut test, TouchEventName::TouchEnd, (100., y), at(4));
 
             let (rendered, target) = position(&test, controller);
             assert_eq!(rendered, before_release);
@@ -135,7 +143,27 @@ fn other_platforms_keep_direct_pixel_scrolling() {
     }
 }
 
+fn timed_touch(
+    test: &mut TestingRunner,
+    name: TouchEventName,
+    location: (f64, f64),
+    time: Instant,
+) {
+    touch_event(test, name, 0, location, time);
+    test.sync_and_update();
+}
+
 fn touch(test: &mut TestingRunner, name: TouchEventName, finger_id: u64, location: (f64, f64)) {
+    touch_event(test, name, finger_id, location, Instant::now());
+}
+
+fn touch_event(
+    test: &mut TestingRunner,
+    name: TouchEventName,
+    finger_id: u64,
+    location: (f64, f64),
+    time: Instant,
+) {
     let phase = match name {
         TouchEventName::TouchStart => TouchPhase::Started,
         TouchEventName::TouchMove => TouchPhase::Moved,
@@ -148,6 +176,7 @@ fn touch(test: &mut TestingRunner, name: TouchEventName, finger_id: u64, locatio
         finger_id,
         phase,
         force: None,
+        time,
     });
 }
 
@@ -219,8 +248,9 @@ fn touch_drag_keeps_batched_moves() {
         assert_eq!(position(&test, controller).1, dragged + 30.);
 
         // The fling starts where the drag is, even if the last move was not rendered.
-        touch(&mut test, TouchEventName::TouchMove, 0, (100., 310.));
-        touch(&mut test, TouchEventName::TouchEnd, 0, (100., 310.));
+        let later = Instant::now() + Duration::from_millis(8);
+        touch_event(&mut test, TouchEventName::TouchMove, 0, (100., 310.), later);
+        touch_event(&mut test, TouchEventName::TouchEnd, 0, (100., 310.), later);
         test.sync_and_update();
         let (rendered, target) = position(&test, controller);
         assert_eq!(rendered, dragged + 40.);
@@ -340,4 +370,63 @@ fn touch_drag_held_still_does_not_fling() {
         test.release_touch_at((100., 340.));
         assert_eq!(position(&test, controller), held);
     }
+}
+
+#[test]
+fn touch_fling_follows_the_provided_fling() {
+    let (mut test, controller) = TestingRunner::new(
+        || {
+            ScrollView::new_controlled(use_consume::<ScrollController>())
+                .child(rect().height(Size::px(5000.)))
+                .into_element()
+        },
+        (500., 500.).into(),
+        |runner| {
+            runner.provide_root_context(|| TargetPlatform::Linux);
+            runner.provide_root_context(|| TouchFling {
+                law: |_| (100., 0.5),
+                ..TouchFling::ANDROID
+            });
+            runner.provide_root_context(|| ScrollController::new(0., 0.))
+        },
+        1.,
+    );
+    test.sync_and_update();
+
+    let start = Instant::now();
+    let at = |step: u32| start + Duration::from_millis(8) * step;
+    timed_touch(&mut test, TouchEventName::TouchStart, (100., 250.), at(0));
+    for step in 1..=3 {
+        let y = 250. - step as f64 * 10.;
+        timed_touch(&mut test, TouchEventName::TouchMove, (100., y), at(step));
+    }
+    let released = position(&test, controller).1;
+    timed_touch(&mut test, TouchEventName::TouchEnd, (100., 220.), at(4));
+    assert_eq!(position(&test, controller).1, released + 100.);
+}
+
+#[test]
+fn touch_fling_ends_at_the_edge() {
+    let (mut test, mut controller) = setup(false, TargetPlatform::Android);
+    controller.scroll_to_y(4400.);
+    test.sync_and_update();
+
+    // 40 px every 8 ms, 5000 px/s: Android's fling would go far past the end
+    let start = Instant::now();
+    let at = |step: u32| start + Duration::from_millis(8) * step;
+    timed_touch(&mut test, TouchEventName::TouchStart, (100., 400.), at(0));
+    for step in 1..=4 {
+        let y = 400. - step as f64 * 40.;
+        timed_touch(&mut test, TouchEventName::TouchMove, (100., y), at(step));
+    }
+    timed_touch(&mut test, TouchEventName::TouchEnd, (100., 240.), at(5));
+    assert_eq!(position(&test, controller).1, 4500.);
+
+    test.poll(Duration::from_millis(8), Duration::from_millis(300));
+    assert_eq!(position(&test, controller), (4500., 4500.));
+    assert_eq!(
+        test.run_in(|| controller.stop()),
+        ScrollVector::zero(),
+        "the fling must end once it reaches the edge"
+    );
 }

@@ -9,6 +9,7 @@ use std::{
         Arc,
         OnceLock,
     },
+    time::Instant,
 };
 
 pub use accesskit::{
@@ -280,6 +281,8 @@ pub struct TouchEventData {
     pub finger_id: u64,
     pub phase: TouchPhase,
     pub force: Option<Force>,
+    /// When the touch happened, as reported by the platform when it can.
+    pub time: Instant,
 }
 
 impl TouchEventData {
@@ -289,6 +292,7 @@ impl TouchEventData {
         finger_id: u64,
         phase: TouchPhase,
         force: Option<Force>,
+        time: Instant,
     ) -> Self {
         Self {
             global_location,
@@ -296,6 +300,7 @@ impl TouchEventData {
             finger_id,
             phase,
             force,
+            time,
         }
     }
 }

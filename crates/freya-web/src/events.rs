@@ -251,6 +251,7 @@ impl BrowserState {
                 finger_id: touch.identifier as u64,
                 phase,
                 force: None,
+                time: std::time::Instant::now(),
             });
         }
 

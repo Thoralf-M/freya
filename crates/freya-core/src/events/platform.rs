@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use keyboard_types::{
     Code,
     Key,
@@ -121,6 +123,8 @@ pub enum PlatformEvent {
         finger_id: u64,
         phase: TouchPhase,
         force: Option<Force>,
+        /// When the touch happened.
+        time: Instant,
     },
     /// An IME event.
     ImePreedit {
