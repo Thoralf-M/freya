@@ -373,9 +373,9 @@ fn flick(test: &mut TestingRunner, from: f64) {
 
 #[test]
 fn touch_fling_follows_the_provided_fling() {
-    // Flings only when the drag's samples arrive.
+    // Flings only when the drag's samples arrive, starting with the press.
     let (mut test, mut controller) = setup_fling(|samples| {
-        (samples.len() >= 2).then_some(Fling {
+        (samples.len() >= 2 && samples[0].1 == ScrollPoint::zero()).then_some(Fling {
             // The sideways part must not end it early in a vertical view.
             travel: (100., 100.).into(),
             duration: 0.3,

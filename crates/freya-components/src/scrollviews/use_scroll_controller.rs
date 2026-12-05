@@ -324,9 +324,10 @@ impl ScrollFeel for TargetPlatform {
 /// }
 /// ```
 ///
-/// It gets the drag's recent samples, oldest first: when each move arrived and
-/// the content offset it moved to, in pixels, positive toward the end. They
-/// cover the last [`FLING_RELEASE_TIMEOUT`] of the drag. `None` means no fling.
+/// It gets the drag's recent samples, oldest first: when the press and each
+/// move arrived and the content offset they moved to, in pixels, positive
+/// toward the end. They cover the last [`FLING_RELEASE_TIMEOUT`] of the drag.
+/// `None` means no fling.
 #[derive(Clone, Copy)]
 pub struct TouchFling(pub fn(samples: &[(Instant, ScrollPoint)]) -> Option<Fling>);
 
@@ -448,11 +449,13 @@ impl Default for Drag {
 
 impl Drag {
     fn new(velocity: ScrollVector) -> Self {
+        let now = Instant::now();
         Self {
             velocity,
-            last_move: Instant::now(),
+            last_move: now,
             offset: ScrollPoint::zero(),
-            samples: VecDeque::new(),
+            // The press is the first sample, so a drag with few moves still has a velocity.
+            samples: VecDeque::from([(now, ScrollPoint::zero())]),
         }
     }
 
