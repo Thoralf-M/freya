@@ -342,7 +342,9 @@ fn touch_drag_held_still_does_not_fling() {
     }
 }
 
-fn setup_fling(distance: fn(f64) -> Fling) -> (TestingRunner, ScrollController) {
+type TouchFlingFn = fn(&[(std::time::Instant, ScrollPoint)]) -> Option<Fling>;
+
+fn setup_fling(fling: TouchFlingFn) -> (TestingRunner, ScrollController) {
     let (mut test, controller) = TestingRunner::new(
         || {
             ScrollView::new_controlled(use_consume::<ScrollController>())
@@ -352,7 +354,7 @@ fn setup_fling(distance: fn(f64) -> Fling) -> (TestingRunner, ScrollController) 
         (500., 500.).into(),
         move |runner| {
             runner.provide_root_context(|| TargetPlatform::Android);
-            runner.provide_root_context(move || TouchFling(distance));
+            runner.provide_root_context(move || TouchFling(fling));
             runner.provide_root_context(|| ScrollController::new(0., 0.))
         },
         1.,
@@ -371,18 +373,24 @@ fn flick(test: &mut TestingRunner, from: f64) {
 
 #[test]
 fn touch_fling_follows_the_provided_fling() {
-    let (mut test, mut controller) = setup_fling(|_| Fling {
-        distance: 100.,
-        duration: 0.3,
-        curve: |t| t,
+    // Flings only when the drag's samples arrive.
+    let (mut test, mut controller) = setup_fling(|samples| {
+        (samples.len() >= 2).then_some(Fling {
+            // The sideways part must not end it early in a vertical view.
+            travel: (100., 100.).into(),
+            duration: 0.3,
+            curve: |t| t,
+        })
     });
     flick(&mut test, 400.);
     let (released, target) = position(&test, controller);
     assert_eq!(target, released + 100.);
 
-    test.poll(Duration::from_millis(8), Duration::from_millis(100));
-    let (moving, _) = position(&test, controller);
-    assert!(released < moving && moving < target);
+    for _ in 0..2 {
+        test.poll(Duration::from_millis(8), Duration::from_millis(100));
+        let (moving, _) = position(&test, controller);
+        assert!(released < moving && moving < target);
+    }
 
     test.poll(Duration::from_millis(8), Duration::from_millis(400));
     assert_eq!(position(&test, controller), (target, target));
@@ -391,10 +399,12 @@ fn touch_fling_follows_the_provided_fling() {
 
 #[test]
 fn touch_fling_ends_at_the_edge() {
-    let (mut test, mut controller) = setup_fling(|_| Fling {
-        distance: 10_000.,
-        duration: 5.,
-        curve: |t| t,
+    let (mut test, mut controller) = setup_fling(|_| {
+        Some(Fling {
+            travel: (0., 10_000.).into(),
+            duration: 5.,
+            curve: |t| t,
+        })
     });
     controller.scroll_to_y(4400.);
     test.sync_and_update();
