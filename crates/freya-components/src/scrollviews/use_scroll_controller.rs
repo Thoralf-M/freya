@@ -300,6 +300,44 @@ impl ScrollFeel for TargetPlatform {
     }
 }
 
+/// Replaces the fling that follows a touch drag. Provide it as a root context.
+///
+/// ```rust
+/// # use freya::prelude::*;
+/// fn app() -> impl IntoElement {
+///     use_hook(|| {
+///         provide_root_context(TouchFling(|speed| Fling {
+///             distance: speed * 0.4,
+///             duration: 0.8,
+///             curve: |t| 1.0 - (1.0 - t).powi(3),
+///         }))
+///     });
+///     rect()
+/// }
+/// ```
+#[derive(Clone, Copy)]
+pub struct TouchFling(pub fn(speed: f64) -> Fling);
+
+/// A fling for a release speed in pixels per second, see [`TouchFling`].
+#[derive(Clone, Copy)]
+pub struct Fling {
+    /// How far it travels, in pixels.
+    pub distance: f64,
+    /// How long it takes, in seconds.
+    pub duration: f64,
+    /// Share of the distance travelled at a share of the duration, both from 0 to 1.
+    pub curve: fn(f64) -> f64,
+}
+
+/// A [`Fling`] in progress.
+#[derive(Clone, Copy)]
+struct FlingCurve {
+    from: ScrollPoint,
+    delta: ScrollVector,
+    fling: Fling,
+    elapsed: f64,
+}
+
 /// Moves a value towards a target with a smooth and continuous animation.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct SmoothDamp {
@@ -307,6 +345,7 @@ pub(crate) struct SmoothDamp {
     position: ScrollPoint,
     velocity: ScrollVector,
     smooth_time: f64,
+    curve: Option<FlingCurve>,
 }
 
 impl SmoothDamp {
@@ -316,6 +355,7 @@ impl SmoothDamp {
             position: ScrollPoint::zero(),
             velocity: ScrollVector::zero(),
             smooth_time: TargetPlatform::Unknown.scroll_smoothing_time(),
+            curve: None,
         }
     }
 
@@ -326,6 +366,24 @@ impl SmoothDamp {
     /// Returns whether it has settled onto `target`.
     fn advance(&mut self, target: ScrollPoint, elapsed_seconds: f64) -> bool {
         let target = (target - self.origin).to_point();
+        if let Some(curve) = &mut self.curve {
+            curve.elapsed += elapsed_seconds;
+            let progress = (curve.elapsed / curve.fling.duration).min(1.0);
+            let position =
+                (curve.from + curve.delta * (curve.fling.curve)(progress) - self.origin).to_point();
+            // Stops at the content's edge, which the target is clamped to.
+            let done = progress >= 1.0 || (position - target).dot(curve.delta) >= 0.0;
+            let position = if done { target } else { position };
+            if elapsed_seconds > 0.0 {
+                self.velocity = (position - self.position) / elapsed_seconds;
+            }
+            self.position = position;
+            if done {
+                self.curve = None;
+                self.velocity = ScrollVector::zero();
+            }
+            return done;
+        }
         let omega = 2.0 / self.smooth_time;
         let decay = (-omega * elapsed_seconds).exp();
         let change = self.position - target;
@@ -397,6 +455,7 @@ impl ScrollController {
         {
             let mut damp = self.damp.write();
             damp.smooth_time = smooth_time;
+            damp.curve = None;
             if let Some(velocity) = velocity {
                 damp.velocity = velocity;
             }
@@ -490,6 +549,31 @@ impl ScrollController {
             return;
         }
 
+        if let Some(TouchFling(fling)) = try_consume_root_context::<TouchFling>() {
+            let speed = velocity.length();
+            let fling = fling(speed);
+            let delta = velocity / speed * fling.distance;
+            let end = from + delta;
+            self.start(from, None, TargetPlatform::get().scroll_fling_time());
+            self.damp.write().curve = Some(FlingCurve {
+                from,
+                delta,
+                fling,
+                elapsed: 0.0,
+            });
+            self.scroll_to_x(get_corrected_scroll_position(
+                content.width,
+                viewport.width,
+                end.x,
+            ));
+            self.scroll_to_y(get_corrected_scroll_position(
+                content.height,
+                viewport.height,
+                end.y,
+            ));
+            return;
+        }
+
         let projected = from + velocity * TargetPlatform::get().scroll_fling_time();
         let target_x = get_corrected_scroll_position(content.width, viewport.width, projected.x);
         let target_y = get_corrected_scroll_position(content.height, viewport.height, projected.y);
@@ -517,8 +601,10 @@ impl ScrollController {
         }
 
         let velocity = self.damp.peek().velocity;
-        if velocity != ScrollVector::zero() {
-            self.damp.write().velocity = ScrollVector::zero();
+        if velocity != ScrollVector::zero() || self.damp.peek().curve.is_some() {
+            let mut damp = self.damp.write();
+            damp.velocity = ScrollVector::zero();
+            damp.curve = None;
         }
         velocity
     }

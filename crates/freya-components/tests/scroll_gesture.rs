@@ -341,3 +341,71 @@ fn touch_drag_held_still_does_not_fling() {
         assert_eq!(position(&test, controller), held);
     }
 }
+
+fn setup_fling(distance: fn(f64) -> Fling) -> (TestingRunner, ScrollController) {
+    let (mut test, controller) = TestingRunner::new(
+        || {
+            ScrollView::new_controlled(use_consume::<ScrollController>())
+                .child(rect().height(Size::px(5000.)))
+                .into_element()
+        },
+        (500., 500.).into(),
+        move |runner| {
+            runner.provide_root_context(|| TargetPlatform::Android);
+            runner.provide_root_context(move || TouchFling(distance));
+            runner.provide_root_context(|| ScrollController::new(0., 0.))
+        },
+        1.,
+    );
+    test.sync_and_update();
+    (test, controller)
+}
+
+fn flick(test: &mut TestingRunner, from: f64) {
+    test.press_touch_at((100., from));
+    for step in 1..=3 {
+        test.move_touch_to((100., from - step as f64 * 20.));
+    }
+    test.release_touch_at((100., from - 60.));
+}
+
+#[test]
+fn touch_fling_follows_the_provided_fling() {
+    let (mut test, mut controller) = setup_fling(|_| Fling {
+        distance: 100.,
+        duration: 0.3,
+        curve: |t| t,
+    });
+    flick(&mut test, 400.);
+    let (released, target) = position(&test, controller);
+    assert_eq!(target, released + 100.);
+
+    test.poll(Duration::from_millis(8), Duration::from_millis(100));
+    let (moving, _) = position(&test, controller);
+    assert!(released < moving && moving < target);
+
+    test.poll(Duration::from_millis(8), Duration::from_millis(400));
+    assert_eq!(position(&test, controller), (target, target));
+    assert_eq!(test.run_in(|| controller.stop()), ScrollVector::zero());
+}
+
+#[test]
+fn touch_fling_ends_at_the_edge() {
+    let (mut test, mut controller) = setup_fling(|_| Fling {
+        distance: 10_000.,
+        duration: 5.,
+        curve: |t| t,
+    });
+    controller.scroll_to_y(4400.);
+    test.sync_and_update();
+    flick(&mut test, 400.);
+    assert_eq!(position(&test, controller).1, 4500.);
+
+    test.poll(Duration::from_millis(8), Duration::from_millis(300));
+    assert_eq!(position(&test, controller), (4500., 4500.));
+    assert_eq!(
+        test.run_in(|| controller.stop()),
+        ScrollVector::zero(),
+        "the fling must end once it reaches the edge"
+    );
+}
