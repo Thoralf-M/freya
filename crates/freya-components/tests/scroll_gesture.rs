@@ -419,3 +419,18 @@ fn touch_fling_ends_at_the_edge() {
         "the fling must end once it reaches the edge"
     );
 }
+
+#[test]
+fn touch_fling_ignores_a_broken_fling() {
+    let (mut test, controller) = setup_fling(|_| {
+        Some(Fling {
+            travel: (0., f64::NAN).into(),
+            duration: -1.,
+            curve: |t| t,
+        })
+    });
+    flick(&mut test, 400.);
+    let (released, target) = position(&test, controller);
+    assert_eq!(released, target);
+    assert!(target.is_finite());
+}

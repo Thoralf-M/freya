@@ -303,7 +303,8 @@ impl ScrollFeel for TargetPlatform {
     }
 }
 
-/// Replaces the fling that follows a touch drag. Provide it as a root context.
+/// Replaces the fling that follows a touch drag, or a touchpad gesture where the
+/// platform reports its phases. Provide it as a root context.
 ///
 /// ```rust
 /// # use freya::prelude::*;
@@ -599,6 +600,10 @@ impl ScrollController {
             let Some(fling) = fling(&samples) else {
                 return;
             };
+            let finite = fling.travel.x.is_finite() && fling.travel.y.is_finite();
+            if !finite || fling.duration.is_nan() || fling.duration <= 0.0 {
+                return;
+            }
             let delta = fling.travel;
             let end = from + delta;
             self.start(from, None, TargetPlatform::get().scroll_fling_time());
