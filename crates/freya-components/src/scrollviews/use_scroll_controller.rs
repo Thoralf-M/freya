@@ -263,8 +263,9 @@ pub fn use_scroll_controller(config: impl FnOnce() -> ScrollConfig) -> ScrollCon
     })
 }
 
-/// Distance under which the animation is close enough to snap, in pixels.
-const SETTLE_DISTANCE: f64 = 0.5;
+/// Distance under which a position is close enough to its target, in pixels: the animation
+/// snaps, and a scrollview sticking to its end counts as there.
+pub(crate) const SETTLE_DISTANCE: f64 = 0.5;
 
 /// Speed under which the animation is slow enough to stop, in pixels per second.
 const SETTLE_SPEED: f64 = 20.0;

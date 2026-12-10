@@ -8,6 +8,7 @@ use freya_sdk::timeout::use_timeout;
 use torin::{
     node::Node,
     prelude::{
+        Alignment,
         Direction,
         Length,
     },
@@ -21,6 +22,7 @@ use crate::scrollviews::{
     ScrollConfig,
     ScrollController,
     ScrollPoint,
+    ScrollPosition,
     shared::{
         Axis,
         get_container_sizes,
@@ -34,6 +36,7 @@ use crate::scrollviews::{
     },
     touch_drag::use_touch_drag,
     use_scroll_controller,
+    use_scroll_controller::SETTLE_DISTANCE,
 };
 
 /// Scrollable area with bidirectional support and scrollbars.
@@ -67,6 +70,7 @@ pub struct ScrollView {
     follows_scroll_controller: bool,
     invert_scroll_wheel: bool,
     drag_scrolling: bool,
+    stick_to_end: bool,
     on_sized: Option<EventHandler<Event<SizedEventData>>>,
     scrollbar: Callback<ScrollBarContext, Element>,
     key: DiffKey,
@@ -101,6 +105,7 @@ impl Default for ScrollView {
             follows_scroll_controller: false,
             invert_scroll_wheel: false,
             drag_scrolling: true,
+            stick_to_end: false,
             on_sized: None,
             scrollbar: ScrollBar::default_renderer(),
             key: DiffKey::None,
@@ -173,6 +178,17 @@ impl ScrollView {
     /// Toggles scrolling by dragging the content, useful mainly for touch input.
     pub fn drag_scrolling(mut self, drag_scrolling: bool) -> Self {
         self.drag_scrolling = drag_scrolling;
+        self
+    }
+
+    /// Keeps the view scrolled to the end of its direction while the content grows, if it
+    /// already was at the end.
+    ///
+    /// The content is pinned to the end during layout, so new content never shows up past
+    /// the viewport for a frame. Scrolling away releases it and scrolling back to the end
+    /// pins it again. Useful for chats and logs.
+    pub fn stick_to_end(mut self, stick_to_end: bool) -> Self {
+        self.stick_to_end = stick_to_end;
         self
     }
 
@@ -256,6 +272,21 @@ impl Component for ScrollView {
                 smooth_position.y,
             ),
         );
+
+        let (content_length, viewport_length, scrolled) = match direction {
+            Direction::Vertical => (
+                content_size.height,
+                viewport_size.height,
+                rendered_position.y,
+            ),
+            Direction::Horizontal => (content_size.width, viewport_size.width, rendered_position.x),
+        };
+        let stuck_to_end = self.stick_to_end
+            && !follows_scroll_controller
+            && content_length > viewport_length
+            && scrolled >= content_length - viewport_length - SETTLE_DISTANCE;
+        let stuck_x = stuck_to_end && direction == Direction::Horizontal;
+        let stuck_y = stuck_to_end && direction == Direction::Vertical;
 
         let horizontal_scrollbar_is_visible =
             is_scrollbar_visible(self.show_scrollbar, content_size.width, viewport_size.width);
@@ -503,8 +534,17 @@ impl Component for ScrollView {
                             .height(content_height)
                             .max_width(layout.maximum_width.clone())
                             .max_height(layout.maximum_height.clone())
-                            .offset_x(-rendered_position.x as f32)
-                            .offset_y(-rendered_position.y as f32)
+                            .offset_x(if stuck_x {
+                                0.
+                            } else {
+                                -rendered_position.x as f32
+                            })
+                            .offset_y(if stuck_y {
+                                0.
+                            } else {
+                                -rendered_position.y as f32
+                            })
+                            .maybe(stuck_to_end, |el| el.main_align(Alignment::End))
                             .spacing(layout.spacing.get())
                             .overflow(Overflow::Clip)
                             .on_sized(move |e: Event<SizedEventData>| {
@@ -512,6 +552,9 @@ impl Component for ScrollView {
                                 if !follows_scroll_controller {
                                     scroll_controller
                                         .apply_layout(e.inner_sizes.to_f64(), e.area.size.to_f64());
+                                    if stuck_to_end {
+                                        scroll_controller.scroll_to(ScrollPosition::End, direction);
+                                    }
                                 }
                             })
                             .retained_children(self.children.clone()),

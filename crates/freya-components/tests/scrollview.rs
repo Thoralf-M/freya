@@ -790,3 +790,107 @@ pub fn scroll_view_scrollbar_smaller_than_thumb() {
         .min_y();
     assert_eq!(scrolled_before, scrolled_after);
 }
+
+#[test]
+pub fn scroll_view_stick_to_end() {
+    fn app() -> impl IntoElement {
+        let items = use_consume::<State<usize>>();
+        let controller = use_scroll_controller(|| ScrollConfig {
+            default_vertical_position: ScrollPosition::End,
+            ..Default::default()
+        });
+        ScrollView::new_controlled(controller)
+            .stick_to_end(true)
+            .show_scrollbar(false)
+            .children((0..items()).map(|i| {
+                rect()
+                    .key(i)
+                    .height(Size::px(50.))
+                    .width(Size::fill())
+                    .into_element()
+            }))
+    }
+
+    let (mut test, mut items) = TestingRunner::new(
+        app,
+        (500., 500.).into(),
+        |runner| runner.provide_root_context(|| State::create(20usize)),
+        1.,
+    );
+    for _ in 0..3 {
+        test.sync_and_update();
+    }
+
+    let last_bottom = |test: &TestingRunner| {
+        let scrollview = test.query(&find::role(AccessibilityRole::ScrollView)).get();
+        let content = scrollview.children()[0].children()[0].children();
+        content.last().unwrap().layout().area.max_y()
+    };
+    assert_eq!(last_bottom(&test), 500.);
+
+    // The very first layout after the content grows keeps its end in view
+    *items.write() += 1;
+    test.sync_and_update();
+    assert_eq!(last_bottom(&test), 500.);
+    test.sync_and_update();
+    assert_eq!(last_bottom(&test), 500.);
+
+    // Scrolled away from the end, growing content stays where it is
+    test.scroll_at((5., 5.), (0., 100.));
+    let before = last_bottom(&test);
+    assert!(before > 500.);
+    *items.write() += 1;
+    test.sync_and_update();
+    test.sync_and_update();
+    assert_eq!(last_bottom(&test), before + 50.);
+
+    // Back at the end, it sticks again
+    test.scroll_at((5., 5.), (0., -1000.));
+    assert_eq!(last_bottom(&test), 500.);
+    *items.write() += 1;
+    test.sync_and_update();
+    assert_eq!(last_bottom(&test), 500.);
+}
+
+#[test]
+pub fn scroll_view_stick_to_end_horizontal() {
+    fn app() -> impl IntoElement {
+        let items = use_consume::<State<usize>>();
+        let controller = use_scroll_controller(|| ScrollConfig {
+            default_horizontal_position: ScrollPosition::End,
+            ..Default::default()
+        });
+        ScrollView::new_controlled(controller)
+            .horizontal()
+            .stick_to_end(true)
+            .show_scrollbar(false)
+            .children((0..items()).map(|i| {
+                rect()
+                    .key(i)
+                    .width(Size::px(50.))
+                    .height(Size::fill())
+                    .into_element()
+            }))
+    }
+
+    let (mut test, mut items) = TestingRunner::new(
+        app,
+        (500., 500.).into(),
+        |runner| runner.provide_root_context(|| State::create(20usize)),
+        1.,
+    );
+    for _ in 0..3 {
+        test.sync_and_update();
+    }
+
+    let last_end = |test: &TestingRunner| {
+        let scrollview = test.query(&find::role(AccessibilityRole::ScrollView)).get();
+        let content = scrollview.children()[0].children()[0].children();
+        content.last().unwrap().layout().area.max_x()
+    };
+    assert_eq!(last_end(&test), 500.);
+
+    *items.write() += 1;
+    test.sync_and_update();
+    assert_eq!(last_end(&test), 500.);
+}
