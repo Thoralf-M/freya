@@ -43,7 +43,10 @@ fn scroll_drag_only_cancels_press_when_content_overflows() {
 
         test.press_touch_at((40., 80.));
         test.move_touch_to((40., 50.));
-        assert_eq!(test.run_in(|| controller.position().y) > 0., length > 1);
+        assert_eq!(
+            test.run_in(|| controller.position().peek().y) > 0.,
+            length > 1
+        );
         test.release_touch_at((40., 50.));
         assert_eq!(*presses.peek(), usize::from(length == 1));
     }
@@ -148,7 +151,7 @@ fn nested_scroll_drag_ownership() {
             test.sync_and_update();
             let position = |test: &TestingRunner, controller: ScrollController| {
                 test.run_in(|| {
-                    let position = controller.position();
+                    let position = *controller.position().read();
                     (position.x as i32, position.y as i32)
                 })
             };
@@ -395,7 +398,7 @@ fn shift_wheel_on_horizontal_scroll_views() {
             });
             test.sync_and_update();
             assert_eq!(
-                test.run_in(|| controller.position().x),
+                test.run_in(|| controller.position().peek().x),
                 expected,
                 "virtualized={virtualized}, shift={shift}, invert={invert}, delta={delta:?}, movement={movement:?}"
             );
@@ -504,7 +507,7 @@ pub fn scroll_view_scrollbar() {
     assert!(content[2].is_visible()); // 3. 400 -> 600, 400 < 500
     assert!(!content[3].is_visible()); // 4. 600 -> 800, 600 is NOT < 500, which means it is not visible.
 
-    // Simulate the user dragging the scrollbar
+    let focus_before_drag = test.sync_and_update().focus;
     test.move_cursor_to((495., 20.));
     test.sync_and_update();
     test.press_at((495., 20.));
@@ -512,7 +515,7 @@ pub fn scroll_view_scrollbar() {
     test.move_cursor_to((495., 320.));
     test.sync_and_update();
     test.release_at((495., 320.));
-    test.sync_and_update();
+    assert_eq!(test.sync_and_update().focus, focus_before_drag);
 
     // Only the last three items are visible
     // Scrollview height is 500 but the user has dragged the scrollbar 300 pixels
@@ -520,6 +523,10 @@ pub fn scroll_view_scrollbar() {
     assert!(content[1].is_visible()); // 2. 200 -> 400, 400 > 300
     assert!(content[2].is_visible()); // 3. 400 -> 600, 600 > 300
     assert!(content[3].is_visible()); // 4. 600 -> 800, 800 > 300
+
+    let scrollview_id = scrollview.element().accessibility().a11y_id.unwrap();
+    test.run_in(|| scrollview_id.request_focus());
+    assert_eq!(test.sync_and_update().focus, scrollview_id);
 
     // Scroll up with arrows
     for _ in 0..5 {
@@ -540,6 +547,124 @@ pub fn scroll_view_scrollbar() {
     assert!(content[1].is_visible());
     assert!(content[2].is_visible());
     assert!(content[3].is_visible());
+}
+
+#[test]
+fn arrows_scroll_the_nearest_scroll_view_around_focus() {
+    let focused_child = AccessibilityId(100);
+    let (mut test, (outer, inner)) = TestingRunner::new(
+        move || {
+            let (outer, inner) = use_consume::<(ScrollController, ScrollController)>();
+            let on_key_down = |event: Event<KeyboardEventData>| match event.key {
+                Key::Named(NamedKey::End) => event.stop_propagation(),
+                Key::Named(NamedKey::ArrowUp) => event.prevent_default(),
+                _ => {}
+            };
+            ScrollView::new_controlled(outer)
+                .height(Size::px(200.))
+                .child(
+                    ScrollView::new_controlled(inner)
+                        .height(Size::px(100.))
+                        .child(
+                            rect()
+                                .height(Size::px(120.))
+                                .on_key_down(on_key_down)
+                                .child(
+                                    rect()
+                                        .height(Size::px(20.))
+                                        .a11y_id(focused_child)
+                                        .a11y_focusable(true),
+                                ),
+                        ),
+                )
+                .child(rect().height(Size::px(300.)))
+        },
+        (300., 240.).into(),
+        |runner| {
+            runner.provide_root_context(|| {
+                (ScrollController::new(0., 0.), ScrollController::new(0., 0.))
+            })
+        },
+        1.,
+    );
+    test.animation_clock().disable();
+    test.sync_and_update();
+    test.move_cursor_to((10., 50.));
+    let positions = || (outer.position().peek().y, inner.position().peek().y);
+    test.press_key(Key::Named(NamedKey::ArrowDown));
+    assert_eq!(test.run_in(positions), (0., 0.));
+
+    test.run_in(|| focused_child.request_focus());
+    assert_eq!(test.sync_and_update().focus, focused_child);
+    test.move_cursor_to((10., 230.));
+
+    test.press_key(Key::Named(NamedKey::End));
+    assert_eq!(test.run_in(positions), (0., 0.));
+    test.press_key(Key::Named(NamedKey::ArrowDown));
+    assert_eq!(test.run_in(positions), (0., 20.));
+
+    test.press_key(Key::Named(NamedKey::ArrowDown));
+    assert_eq!(test.run_in(positions), (40., 20.));
+
+    test.press_key(Key::Named(NamedKey::ArrowUp));
+    assert_eq!(test.run_in(positions), (40., 20.));
+    assert_eq!(test.sync_and_update().focus, focused_child);
+}
+
+#[test]
+fn arrows_scroll_the_last_clicked_view_when_focus_is_at_the_root() {
+    let (mut test, (upper, lower)) = TestingRunner::new(
+        || {
+            let (upper, lower) = use_consume::<(ScrollController, ScrollController)>();
+            rect()
+                .child(
+                    ScrollView::new_controlled(upper)
+                        .height(Size::px(100.))
+                        .child(rect().height(Size::px(300.)).on_pointer_down(
+                            |event: Event<PointerEventData>| {
+                                event.stop_propagation();
+                            },
+                        )),
+                )
+                .child(
+                    ScrollView::new_controlled(lower)
+                        .height(Size::px(100.))
+                        .child(rect().height(Size::px(300.))),
+                )
+                .child(rect().height(Size::px(40.)))
+        },
+        (300., 240.).into(),
+        |runner| {
+            runner.provide_root_context(|| {
+                (ScrollController::new(0., 0.), ScrollController::new(0., 0.))
+            })
+        },
+        1.,
+    );
+    test.animation_clock().disable();
+    let root_focus = test.sync_and_update().focus;
+    let down = Key::Named(NamedKey::ArrowDown);
+    let positions = || (upper.position().peek().y, lower.position().peek().y);
+
+    test.click_at((10., 50.));
+    test.move_cursor_to((10., 150.));
+    test.press_key(down.clone());
+    assert_eq!(test.run_in(positions), (20., 0.));
+    assert_eq!(test.sync_and_update().focus, root_focus);
+
+    test.click_at((10., 150.));
+    test.press_key(down.clone());
+    assert_eq!(test.run_in(positions), (20., 20.));
+
+    test.click_at((10., 220.));
+    test.press_key(down.clone());
+    assert_eq!(test.run_in(positions), (20., 20.));
+
+    test.click_at((10., 150.));
+    test.press_key(Key::Named(NamedKey::Tab));
+    assert_ne!(test.sync_and_update().focus, root_focus);
+    test.press_key(down);
+    assert_eq!(test.run_in(positions), (40., 20.));
 }
 
 #[test]
@@ -602,10 +727,10 @@ fn scroll_views_page_and_jump_along_the_scrollable_axis() {
             test.animation_clock().disable();
             test.sync_and_update();
 
-            let thumb = if horizontal { (20., 195.) } else { (295., 20.) };
-            test.press_at(thumb);
-            test.move_cursor_to(thumb);
-            test.release_at(thumb);
+            let scrollview = test.query(&find::role(AccessibilityRole::ScrollView)).get();
+            let scrollview_id = scrollview.element().accessibility().a11y_id.unwrap();
+            test.press_key(Key::Named(NamedKey::Tab));
+            assert_eq!(test.sync_and_update().focus, scrollview_id);
 
             let (arrow, line, page) = if horizontal {
                 (NamedKey::ArrowRight, 60., 300.)
@@ -638,7 +763,10 @@ fn scroll_views_page_and_jump_along_the_scrollable_axis() {
                 } else {
                     (0., offset)
                 };
-                assert_eq!(test.run_in(|| controller.position()), expected.into());
+                assert_eq!(
+                    test.run_in(|| *controller.position().peek()),
+                    expected.into()
+                );
             }
         }
     }
@@ -888,16 +1016,19 @@ fn snap_to_end_tracks_smooth_scroll_target_during_growth() {
         test.run_in(|| items.set(21));
         test.sync_and_update();
         test.run_in(|| {
-            let start = controller.position();
+            let start = *controller.position().peek();
             assert_eq!(start.y, if virtualized { 550. } else { 500. });
             controller.animate_from(start);
             controller.scroll_to_y(400.);
-            assert_eq!(controller.animated_position(controller.position()), start);
+            assert_eq!(
+                controller.animated_position(*controller.position().peek()),
+                start
+            );
             items.set(22);
         });
         test.sync_and_update();
         test.sync_and_update();
-        assert_eq!(test.run_in(|| controller.position().y), 400.);
+        assert_eq!(test.run_in(|| controller.position().peek().y), 400.);
 
         test.run_in(|| {
             controller.stop();
@@ -913,11 +1044,11 @@ fn snap_to_end_tracks_smooth_scroll_target_during_growth() {
             phase: TouchPhase::Moved,
         });
         test.sync_and_update();
-        assert_eq!(test.run_in(|| controller.position().y), 600.);
+        assert_eq!(test.run_in(|| controller.position().peek().y), 600.);
         test.run_in(|| items.set(23));
         test.sync_and_update();
         test.sync_and_update();
-        assert_eq!(test.run_in(|| controller.position().y), 650.);
+        assert_eq!(test.run_in(|| controller.position().peek().y), 650.);
     }
 }
 

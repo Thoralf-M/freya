@@ -106,7 +106,7 @@ fn virtual_scroll_view_large_offsets() {
                 Label::try_downcast(&*children[19].element()).unwrap().text,
                 (length - 1).to_string()
             );
-            assert_eq!(test.run_in(|| controller.position().y), end);
+            assert_eq!(test.run_in(|| controller.position().peek().y), end);
         }
 
         let start = end - 4096.;
@@ -126,7 +126,7 @@ fn virtual_scroll_view_large_offsets() {
             test.poll(Duration::from_millis(16), Duration::from_secs(1));
 
             test.run_in(|| {
-                let target = controller.position();
+                let target = *controller.position().peek();
                 assert_eq!(target.y, start + step as f64 * 128.);
                 assert_eq!(controller.animated_position(target), target);
 
@@ -291,7 +291,7 @@ pub fn virtual_scroll_view_scrollbar() {
         );
     }
 
-    // Simulate the user dragging the scrollbar
+    let focus_before_drag = test.sync_and_update().focus;
     test.move_cursor_to((495., 20.));
     test.sync_and_update();
     test.press_at((495., 20.));
@@ -299,7 +299,7 @@ pub fn virtual_scroll_view_scrollbar() {
     test.move_cursor_to((495., 320.));
     test.sync_and_update();
     test.release_at((495., 320.));
-    test.sync_and_update();
+    assert_eq!(test.sync_and_update().focus, focus_before_drag);
 
     let content = scrollview.children()[0].children()[0].children();
     assert_eq!(content.len(), 11);
@@ -312,6 +312,10 @@ pub fn virtual_scroll_view_scrollbar() {
             format!("{i} Hello, World!").as_str()
         );
     }
+
+    let scrollview_id = scrollview.element().accessibility().a11y_id.unwrap();
+    test.run_in(|| scrollview_id.request_focus());
+    assert_eq!(test.sync_and_update().focus, scrollview_id);
 
     // Scroll up with arrows
     for _ in 0..11 {
@@ -664,17 +668,11 @@ pub fn virtual_scroll_view_keyboard_navigation() {
         "0 Hello, World!"
     );
 
-    // Focus the scrollview without changing its scroll position.
-    test.press_at((495., 20.));
-    test.sync_and_update();
-    test.move_cursor_to((495., 20.));
-    test.sync_and_update();
-    test.release_at((495., 20.));
-    test.sync_and_update();
+    let root_focus = test.sync_and_update().focus;
+    test.click_at((10., 10.));
+    assert_eq!(test.sync_and_update().focus, root_focus);
 
     let content = scrollview.children()[0].children()[0].children();
-
-    // Should still be at the start
     assert_eq!(
         Label::try_downcast(&*content[0].element()).unwrap().text,
         "0 Hello, World!"
@@ -763,13 +761,9 @@ pub fn virtual_scroll_view_keyboard_navigation_horizontal() {
         "0"
     );
 
-    // Focus the scrollview without changing its scroll position.
-    test.press_at((20., 495.));
-    test.sync_and_update();
-    test.move_cursor_to((20., 495.));
-    test.sync_and_update();
-    test.release_at((20., 495.));
-    test.sync_and_update();
+    let scrollview_id = scrollview.element().accessibility().a11y_id.unwrap();
+    test.run_in(|| scrollview_id.request_focus());
+    assert_eq!(test.sync_and_update().focus, scrollview_id);
 
     let content = scrollview.children()[0].children()[0].children();
 

@@ -73,9 +73,9 @@ impl CodeEditorData {
             return false;
         }
 
-        let (scroll_x, scroll_y) = scroll_controller.into();
-        let scrolled_x = scroll_x as f32;
-        let scrolled_y = scroll_y as f32;
+        let position = scroll_controller.position().peek().to_f32();
+        let scrolled_x = position.x;
+        let scrolled_y = position.y;
         let cursor_left = self.cursor_col() as f32 * self.metrics.char_width;
         let cursor_right = cursor_left + self.metrics.char_width;
         let cursor_top = self.cursor_row() as f32 * line_height;

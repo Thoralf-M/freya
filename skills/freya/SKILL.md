@@ -8,7 +8,7 @@ description: Apply Freya best practices when writing or reviewing Rust GUI compo
 ## Index
 
 * **General:** [Choose the cleanup scope](#choose-the-cleanup-scope), [Reuse existing Freya APIs](#reuse-existing-freya-apis)
-* **Components:** [Separate UI from logic](#separate-ui-from-logic), [Organize growing apps by feature](#organize-growing-apps-by-feature), [Use structs for reusable components](#use-structs-for-reusable-components), [Require values in component constructors](#require-values-in-component-constructors), [Keep component equality honest](#keep-component-equality-honest), [Expose intent in callbacks](#expose-intent-in-callbacks), [Keep builder chains declarative](#keep-builder-chains-declarative), [Pass plain text directly](#pass-plain-text-directly), [Let layout adapt](#let-layout-adapt)
+* **Components:** [Separate UI from logic](#separate-ui-from-logic), [Organize growing apps by feature](#organize-growing-apps-by-feature), [Use structs for reusable components](#use-structs-for-reusable-components), [Combine component keys with lifecycle identity](#combine-component-keys-with-lifecycle-identity), [Require values in component constructors](#require-values-in-component-constructors), [Keep component equality honest](#keep-component-equality-honest), [Expose intent in callbacks](#expose-intent-in-callbacks), [Keep builder chains declarative](#keep-builder-chains-declarative), [Pass plain text directly](#pass-plain-text-directly), [Let layout adapt](#let-layout-adapt)
 * **Events:** [Bind event handlers before the UI](#bind-event-handlers-before-the-ui), [Use pointer events for gestures](#use-pointer-events-for-gestures), [Use press for activation](#use-press-for-activation), [Share actions across input paths](#share-actions-across-input-paths), [Make custom controls accessible](#make-custom-controls-accessible), [Cancel the right event](#cancel-the-right-event)
 * **State:** [Call hooks in a stable order](#call-hooks-in-a-stable-order), [Name custom hooks](#name-custom-hooks), [Derive values instead of syncing state](#derive-values-instead-of-syncing-state), [Derive values without PartialEq](#derive-values-without-partialeq), [Keep side effects out of render](#keep-side-effects-out-of-render), [Give children only the state access they need](#give-children-only-the-state-access-they-need), [Share dependencies through context](#share-dependencies-through-context), [Scope shared state with Freya Radio](#scope-shared-state-with-freya-radio), [Model exclusive states with enums](#model-exclusive-states-with-enums), [Toggle boolean state](#toggle-boolean-state), [Bind inputs directly](#bind-inputs-directly), [Give unsaved drafts an owner](#give-unsaved-drafts-an-owner), [Let users type incomplete values](#let-users-type-incomplete-values)
 * **Styling:** [Use existing theme colors](#use-existing-theme-colors), [Bundle fonts the app depends on](#bundle-fonts-the-app-depends-on), [Use the OS theme preference](#use-the-os-theme-preference), [Preserve theme scales when switching palettes](#preserve-theme-scales-when-switching-palettes), [Create a custom app theme](#create-a-custom-app-theme), [Override individual theme fields](#override-individual-theme-fields), [Animate changes in state](#animate-changes-in-state)
@@ -145,6 +145,71 @@ fn status_badge(text: String) -> impl IntoElement {
     })
 }
 ```
+
+## Combine component keys with lifecycle identity
+
+Combine the caller's key (or `default_key()`) with the stable identity that should reset the component's hooks. Preserve `DiffKey::DefaultU64` for fallback keys.
+
+**CORRECT:** Reset the draft when `record_id` changes, even with a stable `.key("notes-pane")`.
+
+```rust
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use freya::prelude::*;
+
+#[derive(PartialEq)]
+struct RecordNotes {
+    record_id: u64,
+    initial_notes: String,
+    key: DiffKey,
+}
+
+impl RecordNotes {
+    fn new(record_id: u64, initial_notes: String) -> Self {
+        Self {
+            record_id,
+            initial_notes,
+            key: DiffKey::None,
+        }
+    }
+}
+
+impl KeyExt for RecordNotes {
+    fn key_mut(&mut self) -> &mut DiffKey {
+        &mut self.key
+    }
+}
+
+impl Component for RecordNotes {
+    fn render(&self) -> impl IntoElement {
+        let draft = use_state(|| self.initial_notes.clone());
+
+        Input::new(draft)
+    }
+
+    fn render_key(&self) -> DiffKey {
+        let key = self.key.clone().or(self.default_key());
+        let mut hasher = DefaultHasher::new();
+        (&key, self.record_id).hash(&mut hasher);
+        let combined = hasher.finish();
+
+        match key {
+            DiffKey::DefaultU64(_) => DiffKey::DefaultU64(combined),
+            _ => DiffKey::U64(combined),
+        }
+    }
+}
+```
+
+**INCORRECT:** Return only the caller's key from `render_key`.
+
+```rust
+self.key.clone().or(self.default_key())
+```
+
+This keeps the old draft when the record changes. Using only `record_id` instead can give siblings the same explicit key. Do not hash ordinary props such as the draft text.
+
+See [`Input::render_key`](../../crates/freya-components/src/input.rs) for another example.
 
 ## Require values in component constructors
 

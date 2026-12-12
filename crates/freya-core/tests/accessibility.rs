@@ -83,6 +83,7 @@ fn unchanged_focus_does_not_scroll_the_focused_node_into_view() {
         move || {
             let controller = use_consume::<ScrollController>();
             ScrollView::new_controlled(controller)
+                .scroll_with_arrows(false)
                 .child(
                     rect()
                         .height(Size::px(30.))
@@ -104,7 +105,7 @@ fn unchanged_focus_does_not_scroll_the_focused_node_into_view() {
     test.press_key(Key::Named(NamedKey::ArrowDown));
     test.sync_and_update();
     assert_eq!(test.sync_and_update().focus, focused_id);
-    assert_eq!(test.run_in(|| controller.position().y), 100.);
+    assert_eq!(test.run_in(|| controller.position().peek().y), 100.);
 }
 
 #[test]

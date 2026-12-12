@@ -95,6 +95,7 @@ pub struct Tree {
 
     // Event listeners
     pub listeners: FxHashMap<EventName, Vec<NodeId>>,
+    pub(crate) last_pressed_scrollable: Option<NodeId>,
 
     // Events queued until the next layout measure
     pub events: Vec<EmmitableEvent>,

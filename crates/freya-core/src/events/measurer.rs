@@ -1,16 +1,26 @@
+use keyboard_types::{
+    Key,
+    NamedKey,
+};
 use ragnarok::{
     Area,
     CursorPoint,
     EventsMeasurer,
+    PotentialEvents,
 };
 
 use crate::{
     data::Interactive,
     element::EventMeasurementContext,
     events::{
+        data::MouseButton,
         emittable::EmmitableEvent,
         name::EventName,
-        platform::PlatformEvent,
+        platform::{
+            KeyboardEventName,
+            MouseEventName,
+            PlatformEvent,
+        },
     },
     node_id::NodeId,
     tree::Tree,
@@ -19,6 +29,43 @@ use crate::{
 pub struct EventsMeasurerAdapter<'a> {
     pub tree: &'a mut Tree,
     pub scale_factor: f64,
+}
+
+impl EventsMeasurerAdapter<'_> {
+    fn has_listener(&self, node_id: &NodeId, name: &EventName) -> bool {
+        self.tree
+            .elements
+            .get(node_id)
+            .and_then(|element| element.events_handlers())
+            .is_some_and(|handlers| handlers.contains_key(name))
+    }
+
+    fn keyboard_scroll_fallback(&self, focused: NodeId, key: &Key) -> Option<NodeId> {
+        // Use the scroll fallback only when no element has focus.
+        if focused != NodeId::ROOT {
+            return None;
+        }
+        match key {
+            Key::Named(
+                NamedKey::ArrowUp
+                | NamedKey::ArrowDown
+                | NamedKey::ArrowLeft
+                | NamedKey::ArrowRight
+                | NamedKey::PageUp
+                | NamedKey::PageDown
+                | NamedKey::Home
+                | NamedKey::End,
+            ) => self.tree.last_pressed_scrollable.filter(|node| {
+                self.has_listener(node, &EventName::KeyDown)
+                    && self
+                        .tree
+                        .layout
+                        .get(node)
+                        .is_some_and(|layout| !layout.hidden)
+            }),
+            _ => None,
+        }
+    }
 }
 
 impl EventsMeasurer for EventsMeasurerAdapter<'_> {
@@ -36,6 +83,11 @@ impl EventsMeasurer for EventsMeasurerAdapter<'_> {
     }
 
     fn is_listening_to(&self, key: &Self::Key, name: &Self::Name) -> bool {
+        // Keep the KeyDown target when only an ancestor listens for the bubbled event.
+        if *name == EventName::KeyDown {
+            return std::iter::successors(Some(*key), |node| self.tree.parents.get(node).copied())
+                .any(|node| self.has_listener(&node, name));
+        }
         self.tree
             .listeners
             .get(name)
@@ -128,6 +180,53 @@ impl EventsMeasurer for EventsMeasurerAdapter<'_> {
             .layout
             .get(key)
             .map(|layout| layout.visible_area())
+    }
+
+    fn prepare_potential_events(
+        &mut self,
+        source_events: &[PlatformEvent],
+        potential_events: &mut PotentialEvents<NodeId, EventName, PlatformEvent>,
+    ) {
+        let [mouse_downs, key_downs] =
+            potential_events.get_disjoint_mut([&EventName::MouseDown, &EventName::KeyDown]);
+        let mut key_downs = key_downs.into_iter().flatten();
+
+        for source in source_events {
+            match source {
+                PlatformEvent::Mouse {
+                    name: MouseEventName::MouseDown,
+                    button: Some(MouseButton::Left),
+                    ..
+                } => {
+                    self.tree.last_pressed_scrollable = mouse_downs
+                        .as_deref()
+                        .and_then(|hits| hits.iter().rev().find(|hit| &hit.source_event == source))
+                        .and_then(|hit| self.tree.effect_state.get(&hit.node_key))
+                        .and_then(|effect| {
+                            // Start with the innermost scrollable on the hit path.
+                            effect
+                                .scrollables
+                                .iter()
+                                .rev()
+                                .copied()
+                                .find(|node| self.has_listener(node, &EventName::KeyDown))
+                        });
+                }
+                PlatformEvent::Keyboard {
+                    name: KeyboardEventName::KeyDown,
+                    key,
+                    ..
+                } => {
+                    if let Some(event) = key_downs.next()
+                        && let Some(target) = self.keyboard_scroll_fallback(event.node_key, key)
+                    {
+                        debug_assert_eq!(event.node_key, NodeId::ROOT);
+                        event.node_key = target;
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     fn new_emmitable_event(

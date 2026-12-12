@@ -219,7 +219,7 @@ impl Component for CodeEditor {
                             let content_height = lines_len as f64 * line_height as f64;
                             let viewport_height = editor.viewport.height as f64;
                             let max_scroll = (content_height - viewport_height).max(0.);
-                            let (_, current_scroll) = scroll_controller.into();
+                            let current_scroll = scroll_controller.position().peek().y;
 
                             let repetitions = match &event {
                                 EditableEvent::KeyDown {

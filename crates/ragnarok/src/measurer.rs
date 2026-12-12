@@ -9,6 +9,7 @@ use crate::{
     NameOfEvent,
     NodeKey,
     NodesState,
+    PotentialEvents,
     ProcessedEvents,
     SourceEvent,
     measure_emmitable_events,
@@ -36,6 +37,14 @@ where
 
     fn try_area_of(&self, key: &Self::Key) -> Option<Area>;
 
+    /// Adjusts event targets after hit testing and before measuring listeners.
+    fn prepare_potential_events(
+        &mut self,
+        _source_events: &[Self::Source],
+        _potential_events: &mut PotentialEvents<Self::Key, Self::Name, Self::Source>,
+    ) {
+    }
+
     fn new_emmitable_event(
         &self,
         key: Self::Key,
@@ -61,7 +70,8 @@ impl<T: EventsMeasurer + private::Sealed> EventsMeasurerRunner for T {
         focus_id: Option<Self::Key>,
     ) -> ProcessedEvents<Self::Key, Self::Name, Self::Emmitable, Self::Source> {
         // Get potential events that could be emitted based on the elements layout and viewports
-        let potential_events = measure_potential_events(source_events, self, focus_id);
+        let mut potential_events = measure_potential_events(source_events, self, focus_id);
+        self.prepare_potential_events(source_events, &mut potential_events);
 
         // Get what events can be actually emitted based on what elements are listening
         let mut emmitable_events =

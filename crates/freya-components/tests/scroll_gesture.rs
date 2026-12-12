@@ -46,9 +46,9 @@ fn wheel(test: &mut TestingRunner, phase: TouchPhase, delta: f64) {
 
 fn position(test: &TestingRunner, controller: ScrollController) -> (f64, f64) {
     test.run_in(|| {
-        let (horizontal, vertical): (f64, f64) = controller.into();
-        let rendered = controller.animated_position((horizontal, vertical).into());
-        (rendered.y, vertical)
+        let target = *controller.position().peek();
+        let rendered = controller.animated_position(target);
+        (rendered.y, target.y)
     })
 }
 

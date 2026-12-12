@@ -24,10 +24,44 @@ fn end_config() -> ScrollConfig {
 }
 
 fn position_label(scroll_controller: ScrollController) -> impl IntoElement {
-    let (_, scrolled_y): (f64, f64) = scroll_controller.into();
+    let scrolled_y = scroll_controller.position().read().y;
     label()
         .height(Size::px(0.))
         .text(format!("position {scrolled_y}"))
+}
+
+#[test]
+fn position_read_subscribes_but_peek_does_not() {
+    for subscribe in [false, true] {
+        let (mut test, mut controller) = TestingRunner::new(
+            move || {
+                let position = use_consume::<ScrollController>().position();
+                let position = if subscribe {
+                    position.read()
+                } else {
+                    position.peek()
+                };
+                label().text(format!("position {}", position.y))
+            },
+            (500., 500.).into(),
+            |runner| runner.provide_root_context(|| ScrollController::new(0., 0.)),
+            1.,
+        );
+        test.sync_and_update();
+        assert_eq!(reported_position(&test), "position 0");
+
+        let position = controller.position();
+        controller.scroll_to_y(50.);
+        test.sync_and_update();
+
+        assert_eq!(*position.peek(), ScrollPoint::new(0., 50.));
+        let expected = if subscribe {
+            "position 50"
+        } else {
+            "position 0"
+        };
+        assert_eq!(reported_position(&test), expected);
+    }
 }
 
 #[test]
@@ -118,15 +152,15 @@ fn follower_views_preserve_controller_bounds() {
         controller.scroll_to_x(200.);
         controller.scroll_to_y(300.);
         test.sync_and_update();
-        assert_eq!(controller.position(), (200., 300.).into());
+        assert_eq!(*controller.position().peek(), (200., 300.).into());
         assert_eq!(*controller.bounds.peek(), bounds);
 
         test.scroll_at((450., 100.), (0., -100.));
-        assert_eq!(controller.position(), (200., 400.).into());
+        assert_eq!(*controller.position().peek(), (200., 400.).into());
         assert_eq!(*controller.bounds.peek(), bounds);
 
         test.scroll_at((450., 100.), (-100., 0.));
-        assert_eq!(controller.position(), (300., 400.).into());
+        assert_eq!(*controller.position().peek(), (300., 400.).into());
         assert_eq!(*controller.bounds.peek(), bounds);
     }
 }
@@ -198,7 +232,7 @@ fn virtual_scroll_view_updates_bounds_when_offscreen_rows_are_appended() {
 
     test.run_in(|| row_count.set(140));
     test.sync_and_update();
-    assert_eq!(test.run_in(|| controller.position().y), 2000.);
+    assert_eq!(test.run_in(|| controller.position().peek().y), 2000.);
     test.scroll_at((100., 100.), (0., -2000.));
     assert!(test.query(&find::text("Row 140")).first().is_some());
 
@@ -207,12 +241,12 @@ fn virtual_scroll_view_updates_bounds_when_offscreen_rows_are_appended() {
         controller.scroll_to(ScrollPosition::End, Direction::Vertical);
     });
     test.sync_and_update();
-    assert_eq!(test.run_in(|| controller.position().y), 4000.);
+    assert_eq!(test.run_in(|| controller.position().peek().y), 4000.);
     assert!(test.query(&find::text("Row 180")).first().is_some());
 
     test.run_in(|| row_count.set(220));
     test.sync_and_update();
-    assert_eq!(test.run_in(|| controller.position().y), 4000.);
+    assert_eq!(test.run_in(|| controller.position().peek().y), 4000.);
 }
 
 #[test]

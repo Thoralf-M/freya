@@ -319,7 +319,7 @@ pub trait EventHandlersExt: Sized {
         Keyboard,
         KeyboardEventData;
 
-        /// Fires when a key is pressed down while the element is focused.
+        /// Handles a key pressed on this element or bubbled from a descendant.
         key_down => EventName::KeyDown;
         /// Fires when a key is released while the element is focused.
         key_up => EventName::KeyUp;

@@ -499,7 +499,7 @@ impl<D: PartialEq + 'static, B: Fn(VirtualItem, &D) -> Element + 'static> Compon
         let mut touch_drag = use_touch_drag(a11y_id);
         let follows_scroll_controller = self.follows_scroll_controller;
         let target = if follows_scroll_controller {
-            scroll_controller.into()
+            *scroll_controller.position().read()
         } else {
             scroll_controller.target()
         };
@@ -520,9 +520,9 @@ impl<D: PartialEq + 'static, B: Fn(VirtualItem, &D) -> Element + 'static> Compon
                 .bounds
                 .peek()
                 .is_some_and(|(content, viewport)| {
-                    is_at_scroll_end(direction, content, viewport, target.into())
+                    is_at_scroll_end(direction, content, viewport, target)
                 });
-        let (scrolled_x, scrolled_y) = if snapped_to_end {
+        let target = if snapped_to_end {
             ScrollPosition::End.target(target, direction)
         } else {
             target
@@ -532,29 +532,25 @@ impl<D: PartialEq + 'static, B: Fn(VirtualItem, &D) -> Element + 'static> Compon
             Direction::Vertical => (
                 measured_size.inner_sizes.width.into(),
                 self.item_size
-                    .total_size(viewport_height, scrolled_y, self.length),
+                    .total_size(viewport_height, target.y, self.length),
             ),
             Direction::Horizontal => (
                 self.item_size
-                    .total_size(viewport_width, scrolled_x, self.length),
+                    .total_size(viewport_width, target.x, self.length),
                 measured_size.inner_sizes.height.into(),
             ),
         };
         let content_size = ScrollSize::new(inner_width, inner_height);
 
         if has_layout && !follows_scroll_controller {
-            scroll_controller.apply_layout_at(
-                content_size,
-                viewport_size,
-                (scrolled_x, scrolled_y),
-            );
+            scroll_controller.apply_layout_at(content_size, viewport_size, target);
         }
 
         let corrected_scrolled_x =
-            get_corrected_scroll_position(inner_width, viewport_width, scrolled_x);
+            get_corrected_scroll_position(inner_width, viewport_width, target.x);
 
         let corrected_scrolled_y =
-            get_corrected_scroll_position(inner_height, viewport_height, scrolled_y);
+            get_corrected_scroll_position(inner_height, viewport_height, target.y);
 
         let smooth_position = scroll_controller
             .animated_position(ScrollPoint::new(corrected_scrolled_x, corrected_scrolled_y));
@@ -620,7 +616,7 @@ impl<D: PartialEq + 'static, B: Fn(VirtualItem, &D) -> Element + 'static> Compon
                 scroll_controller.stop();
             }
             let position = if animate || follows_scroll_controller {
-                scroll_controller.position()
+                *scroll_controller.position().read()
             } else {
                 rendered_position
             };
@@ -650,7 +646,8 @@ impl<D: PartialEq + 'static, B: Fn(VirtualItem, &D) -> Element + 'static> Compon
                 && ((x_movement != 0. && scroll_position_x != position.x)
                     || (y_movement != 0. && scroll_position_y != position.y))
             {
-                let position = scroll_controller.animated_position(scroll_controller.position());
+                let position =
+                    scroll_controller.animated_position(*scroll_controller.position().read());
                 scroll_controller.animate_from(position);
             }
             let changed_y = y_movement != 0. && scroll_controller.scroll_to_y(scroll_position_y);
@@ -677,7 +674,6 @@ impl<D: PartialEq + 'static, B: Fn(VirtualItem, &D) -> Element + 'static> Compon
 
                 e.prevent_default();
                 timeout.reset();
-                a11y_id.request_focus();
                 return;
             }
 
@@ -708,24 +704,22 @@ impl<D: PartialEq + 'static, B: Fn(VirtualItem, &D) -> Element + 'static> Compon
             if clicking_scrollbar.is_some() {
                 e.prevent_default();
                 timeout.reset();
-                a11y_id.request_focus();
             }
         };
 
         let on_key_down = move |e: Event<KeyboardEventData>| {
             let position = ScrollPoint::new(corrected_scrolled_x, corrected_scrolled_y);
             if let Some(target) = handle_key_event(
-                e.data(),
+                &e,
                 a11y_id,
                 position,
                 content_size,
                 viewport_size,
                 direction,
                 scroll_with_arrows,
-            ) {
-                if target != position {
-                    scroll_controller.animate_from(rendered_position);
-                }
+            ) && target != position
+            {
+                scroll_controller.animate_from(rendered_position);
                 scroll_controller.scroll_to_x(target.x);
                 scroll_controller.scroll_to_y(target.y);
                 e.stop_propagation();
@@ -810,6 +804,7 @@ impl<D: PartialEq + 'static, B: Fn(VirtualItem, &D) -> Element + 'static> Compon
             .max_width(layout.maximum_width.clone())
             .max_height(layout.maximum_height.clone())
             .a11y_id(a11y_id)
+            .a11y_focusable(true)
             .a11y_role(AccessibilityRole::ScrollView)
             .a11y_builder(move |node| {
                 node.set_scroll_x(rendered_position.x);
