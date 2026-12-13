@@ -148,6 +148,7 @@ pub use skia_safe::{
         TextBaseline,
         TextBox,
         TextDecoration,
+        TextDecorationMode,
         TextDecorationStyle,
         TextDirection,
         TextHeightBehavior,

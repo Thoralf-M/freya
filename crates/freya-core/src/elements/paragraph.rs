@@ -844,7 +844,7 @@ impl TextStyleState {
             self.font_slant.into(),
         ));
         text_style.set_letter_spacing(f32::from(self.letter_spacing) * scale_factor as f32);
-        text_style.set_decoration_type(self.text_decoration.into());
+        self.text_decoration.apply_to_text_style(&mut text_style);
 
         FontArgument::apply_all(&self.font_arguments, &mut text_style);
         for font_feature in self.font_features.iter() {
@@ -896,7 +896,9 @@ impl Span<'_> {
             span_style.font_width.into(),
             span_style.font_slant.into(),
         ));
-        text_style.set_decoration_type(span_style.text_decoration.into());
+        span_style
+            .text_decoration
+            .apply_to_text_style(&mut text_style);
         text_style.set_letter_spacing(f32::from(span_style.letter_spacing) * scale_factor as f32);
 
         FontArgument::apply_all(&span_style.font_arguments, &mut text_style);

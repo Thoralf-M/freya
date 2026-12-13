@@ -560,11 +560,8 @@ pub trait EventHandlersExt: Sized {
             )
     }
 
-    /// Gets triggered when:
-    /// - **Started clicking**: There is a `MouseDown` event (Left button)
-    /// - **Touched**: There is a `TouchEnd` event in the same element that there had been a `TouchStart` just before
-    ///
-    /// This event is intended to focus elements such as text inputs following each platform style.
+    /// Runs when a left click or touch starts.
+    /// On Android, it waits for the click or tap to finish.
     fn on_focus_press(
         self,
         on_focus_press: impl Into<EventHandler<Event<FocusPressEventData>>>,
@@ -585,7 +582,7 @@ pub trait EventHandlersExt: Sized {
             }
         })
         .with_stacked(stacked);
-        if cfg!(target_os = "android") {
+        if TargetPlatform::get() == TargetPlatform::Android {
             self.on_pointer_press(handler)
         } else {
             self.on_pointer_down(handler)
@@ -1098,7 +1095,10 @@ where
         self
     }
 
-    /// Set a line drawn through, under or over the text. See [`TextDecoration`].
+    /// Draw a line through, under or over the text.
+    ///
+    /// Use a [`TextDecoration`] builder to set the line's color, style, mode or thickness.
+    /// Use [`TextDecoration::none()`] to remove an inherited decoration.
     fn text_decoration(mut self, text_decoration: impl Into<TextDecoration>) -> Self {
         self.text_style_data_mut().text_decoration = Some(text_decoration.into());
         self

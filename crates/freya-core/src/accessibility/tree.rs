@@ -43,7 +43,8 @@ use crate::{
         EventType,
         FontSlant,
         TextAlign,
-        TextDecoration,
+        TextDecorationKind,
+        TextDecorationStyle,
         TouchPhase,
         WheelDelta,
         WheelEventData,
@@ -594,19 +595,27 @@ impl AccessibilityTree {
             // TODO: adjust this once text directions other than left to right are supported.
             builder.set_text_direction(accesskit::TextDirection::LeftToRight);
 
+            let text_decoration = text_style.text_decoration;
             let decoration = accesskit::TextDecoration {
-                style: accesskit::TextDecorationStyle::Solid,
-                color: text_style
-                    .color
-                    .as_color()
-                    .map(color_to_accesskit)
-                    .unwrap_or(color_to_accesskit(Color::BLACK)),
+                style: match text_decoration.line_style() {
+                    TextDecorationStyle::Solid => accesskit::TextDecorationStyle::Solid,
+                    TextDecorationStyle::Double => accesskit::TextDecorationStyle::Double,
+                    TextDecorationStyle::Dotted => accesskit::TextDecorationStyle::Dotted,
+                    TextDecorationStyle::Dashed => accesskit::TextDecorationStyle::Dashed,
+                    TextDecorationStyle::Wavy => accesskit::TextDecorationStyle::Wavy,
+                },
+                color: color_to_accesskit(
+                    text_decoration
+                        .line_color()
+                        .or_else(|| text_style.color.as_color())
+                        .unwrap_or(Color::BLACK),
+                ),
             };
-            match text_style.text_decoration {
-                TextDecoration::Underline => builder.set_underline(decoration),
-                TextDecoration::Overline => builder.set_overline(decoration),
-                TextDecoration::LineThrough => builder.set_strikethrough(decoration),
-                TextDecoration::None => {}
+            match text_decoration.kind() {
+                TextDecorationKind::Underline => builder.set_underline(decoration),
+                TextDecorationKind::Overline => builder.set_overline(decoration),
+                TextDecorationKind::LineThrough => builder.set_strikethrough(decoration),
+                TextDecorationKind::None => {}
             }
         }
 

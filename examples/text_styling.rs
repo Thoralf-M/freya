@@ -197,19 +197,31 @@ fn app() -> impl IntoElement {
                         label()
                             .text("Underline")
                             .font_size(18.)
-                            .text_decoration(TextDecoration::Underline),
+                            .text_decoration(TextDecoration::underline()),
                     )
                     .child(
                         label()
                             .text("Overline")
                             .font_size(18.)
-                            .text_decoration(TextDecoration::Overline),
+                            .text_decoration(TextDecoration::overline()),
                     )
                     .child(
                         label()
                             .text("Line-through")
                             .font_size(18.)
-                            .text_decoration(TextDecoration::LineThrough),
+                            .text_decoration(TextDecoration::line_through()),
+                    )
+                    .child(
+                        label()
+                            .text("Dashed with gaps")
+                            .font_size(18.)
+                            .text_decoration(
+                                TextDecoration::underline()
+                                    .style(TextDecorationStyle::Dashed)
+                                    .mode(TextDecorationMode::Gaps)
+                                    .color((88, 101, 242))
+                                    .thickness_multiplier(2.0),
+                            ),
                     ),
             ))
             .child(section(

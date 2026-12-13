@@ -216,6 +216,7 @@ as explained in the [root README](../README.md).
 | --- | --- |
 | [`plugin_borderless`](./plugin_borderless.rs) | Borderless rounded window with a custom titlebar drag area and close button. |
 | [`plugin_metrics`](./plugin_metrics.rs) | Metrics overlay with buttons to toggle performance and stats over animated shapes. |
+| [`plugin_platform_simulator`](./plugin_platform_simulator.rs) | Switch UI platforms with a dropdown and toggle mouse-to-touch simulation with Ctrl+Shift+T. |
 
 ## Text
 

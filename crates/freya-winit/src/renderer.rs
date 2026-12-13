@@ -818,14 +818,19 @@ impl WinitRenderer {
 
         let mut needs_recovery = false;
         if let Some(app) = self.windows.get_mut(&window_id) {
+            let mut platform_events = Vec::new();
             self.plugins.send(
                 PluginEvent::WindowEvent {
                     window: app.window.as_ref(),
                     raw: &event,
                     tree: &mut app.tree,
+                    platform_events: &mut platform_events,
                 },
                 PluginHandle::new(&self.proxy),
             );
+            if !platform_events.is_empty() {
+                app.queue_platform_events(platform_events);
+            }
 
             #[cfg(feature = "accessibility")]
             app.process_accessibility_window_event(&event);

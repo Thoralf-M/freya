@@ -40,6 +40,67 @@ fn color_font_palette_renders_selection_and_span_override() {
     }
 }
 
+fn decoration_style(decoration: TextDecoration, rich_text: bool) -> f32 {
+    let mut test = launch_test(move || {
+        rect()
+            .expanded()
+            .background(Color::WHITE)
+            .padding(8.)
+            .font_family("NotoSans")
+            .font_size(24.)
+            .color(Color::BLACK)
+            .text_decoration(decoration)
+            .maybe(!rich_text, |element| {
+                element.child(label().text("gggggggggggg"))
+            })
+            .maybe(rich_text, |element| {
+                element.child(
+                    paragraph()
+                        .span("gggggggggggg")
+                        .span(Span::new("gggggggggggg").text_decoration(TextDecoration::none())),
+                )
+            })
+    });
+    test.set_fonts(std::collections::HashMap::from([(
+        "NotoSans",
+        include_bytes!("../../freya-edit/tests/NotoSans-Regular.ttf").as_slice(),
+    )]));
+    test.sync_and_update();
+
+    let image = SkImage::from_encoded(test.render())
+        .and_then(|image| image.make_raster_image(None, None))
+        .unwrap();
+    let pixels = image.peek_pixels().unwrap();
+    (0..pixels.height())
+        .flat_map(|row| (0..pixels.width()).map(move |column| (column, row)))
+        .map(|point| {
+            let color = pixels.get_color(point);
+            f32::from(color.r().saturating_sub(color.g())) / 255.0
+        })
+        .sum()
+}
+
+#[test]
+fn text_decoration_renders_on_labels_and_spans() {
+    let underline = TextDecoration::underline().color(Color::RED);
+    let thick_underline = underline.thickness_multiplier(2.);
+    let default = decoration_style(underline, false);
+    let unscaled = decoration_style(underline.thickness_multiplier(1.), false);
+    let doubled = decoration_style(thick_underline, false);
+
+    assert!(default > 0.);
+    assert_eq!(default, unscaled);
+    assert!((doubled / default - 2.).abs() < 0.1);
+
+    let span = decoration_style(thick_underline, true);
+    assert!(span > 0. && (span - doubled).abs() < 2.);
+
+    let dashed = decoration_style(thick_underline.style(TextDecorationStyle::Dashed), true);
+    let gaps = decoration_style(thick_underline.mode(TextDecorationMode::Gaps), true);
+    assert!(dashed > 0. && dashed < span);
+    assert!(gaps > 0. && gaps < span);
+}
+
 #[test]
 pub fn basic_render() {
     fn app() -> impl IntoElement {

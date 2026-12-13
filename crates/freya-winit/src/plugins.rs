@@ -81,6 +81,16 @@ impl PluginsManager {
         }
     }
 
+    pub(crate) fn filter_platform_events(
+        &mut self,
+        window_id: WindowId,
+        events: &mut Vec<PlatformEvent>,
+    ) {
+        for plugin in self.plugins.borrow_mut().values_mut() {
+            plugin.filter_platform_events(window_id, events);
+        }
+    }
+
     /// Observer reporting every tasks polling batch of a [Runner] as plugin events.
     pub fn tasks_poll_observer<'a>(
         &'a mut self,
@@ -121,6 +131,7 @@ pub enum PluginEvent<'a> {
         window: &'a dyn Window,
         raw: &'a WindowEvent,
         tree: &'a mut Tree,
+        platform_events: &'a mut Vec<PlatformEvent>,
     },
 
     /// A window resumed.
@@ -261,6 +272,9 @@ pub trait FreyaPlugin {
 
     /// React on events emitted by Freya.
     fn on_event(&mut self, event: &mut PluginEvent, handle: PluginHandle);
+
+    /// Remove or replace input events before Freya queues them.
+    fn filter_platform_events(&mut self, _window_id: WindowId, _events: &mut Vec<PlatformEvent>) {}
 
     /// Wrap the root element with a custom component.
     /// Called during window creation. The default implementation returns the element unchanged.

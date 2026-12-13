@@ -28,6 +28,8 @@ pub mod prelude {
         Surface as SkSurface,
         TextAlign as SkTextAlign,
         TextDecoration as SkTextDecoration,
+        TextDecorationMode as SkTextDecorationMode,
+        TextDecorationStyle as SkTextDecorationStyle,
         TextHeightBehavior as SkTextHeightBehavior,
         TextShadow as SkTextShadow,
         *,

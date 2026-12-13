@@ -20,6 +20,7 @@ Important notes:
 - **Code Editor**: A dedicated code editor component available in `freya-code-editor`.
 - **Markdown**: Render Markdown documents with the `MarkdownViewer` component available in `freya-markdown`.
 - **Cross-platform**: Your app will render and behave the same in Windows, Linux and MacOS.
+- **Platform Simulation**: Use `freya-platform-simulator-plugin` to simulate touch input and preview how your app looks and behaves on another platform.
 - **Efficient Global State**: Efficiently manage a global state based on topics subscription using `freya-radio`.
 - **Icons**: Easily add icons to your app using `freya-icons`, currently only supports Lucide.
 - **Devtools**: Inspect your app UI tree to to debug, or see performance state.
