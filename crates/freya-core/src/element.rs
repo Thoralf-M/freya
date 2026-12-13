@@ -360,24 +360,6 @@ impl PartialEq for AppComponent {
     }
 }
 
-#[cfg(feature = "hotreload")]
-impl<F, E> From<F> for AppComponent
-where
-    F: Fn() -> E + Clone + 'static,
-    E: IntoElement,
-{
-    fn from(render: F) -> Self {
-        AppComponent {
-            render: Rc::new(move || {
-                crate::hotreload::subsecond::HotFn::current(render.clone())
-                    .call(())
-                    .into_element()
-            }),
-        }
-    }
-}
-
-#[cfg(not(feature = "hotreload"))]
 impl<F, E> From<F> for AppComponent
 where
     F: Fn() -> E + 'static,
@@ -479,13 +461,6 @@ impl<T: Component> From<T> for Element {
         let key = value.render_key();
         Element::Component {
             key,
-            #[cfg(feature = "hotreload")]
-            comp: Rc::new(move |props| {
-                let props = (&*props as &dyn Any).downcast_ref::<T>().unwrap();
-                crate::hotreload::subsecond::HotFn::current(|v: &T| v.render().into_element())
-                    .call((props,))
-            }),
-            #[cfg(not(feature = "hotreload"))]
             comp: Rc::new(move |props| {
                 let props = (&*props as &dyn Any).downcast_ref::<T>().unwrap();
                 props.render().into_element()

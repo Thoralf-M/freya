@@ -10,7 +10,6 @@ workspace = true
 default = ["gpu"]
 gpu = ["freya/gpu"]
 hotpath = ["freya/hotpath"]
-hotreload = ["freya/hotreload"]
 hotpath-alloc = ["hotpath/hotpath-alloc"]
 devtools = ["freya/devtools"]
 metrics = ["freya/metrics"]

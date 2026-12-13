@@ -72,9 +72,6 @@ t-core:
 
 callgrind_runner := "valgrind -q --tool=callgrind --instr-atstart=no"
 
-hr:
-    dx serve --hot-patch --example animation_router --verbose --features "hotreload"
-
 perf-list:
     cargo bench --package freya-core --bench workload -- --list
 

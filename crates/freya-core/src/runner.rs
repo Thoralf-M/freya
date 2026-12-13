@@ -771,14 +771,7 @@ impl Runner {
 
             let element = CurrentContext::run_with_reactive(self.create_context(scope_id), || {
                 let scope = scope_rc.borrow();
-                #[cfg(feature = "hotreload")]
-                {
-                    subsecond::call(|| (scope.comp)(scope.props.clone()))
-                }
-                #[cfg(not(feature = "hotreload"))]
-                {
-                    (scope.comp)(scope.props.clone())
-                }
+                (scope.comp)(scope.props.clone())
             });
 
             let path_element =
@@ -935,14 +928,7 @@ impl Runner {
                         self.create_context(assigned_scope_id),
                         || {
                             let scope = scope_rc.borrow();
-                            #[cfg(feature = "hotreload")]
-                            {
-                                subsecond::call(|| (scope.comp)(scope.props.clone()))
-                            }
-                            #[cfg(not(feature = "hotreload"))]
-                            {
-                                (scope.comp)(scope.props.clone())
-                            }
+                            (scope.comp)(scope.props.clone())
                         },
                     )
                 });
@@ -1490,38 +1476,6 @@ impl Runner {
                     }
                 });
         }
-    }
-
-    /// Reloads the runner for a hot-reload: cancels tasks, reloads every scope's hooks
-    /// (contexts are preserved), and marks every scope dirty. Task cancellation must
-    /// happen first so stale wakers can't fire [`Message::PollTask`] against
-    /// freshly-reloaded scopes.
-    pub fn reload(&mut self) {
-        self.tasks.borrow_mut().clear();
-        self.dirty_tasks.clear();
-        while self.receiver.try_recv().is_ok() {}
-
-        let scopes = self
-            .scopes
-            .iter()
-            .sorted_by_key(|(_, s)| s.borrow().height)
-            .map(|(_, s)| s.borrow().id)
-            .collect::<Vec<_>>();
-
-        for scope_id in scopes {
-            CurrentContext::run(self.create_context(scope_id), || {
-                let _hooks = self
-                    .scopes_storages
-                    .borrow_mut()
-                    .get_mut(&scope_id)
-                    .map(|storage| storage.reset_hooks());
-            });
-        }
-
-        self.dirty_scopes.extend(self.scopes.keys());
-        let _ = self
-            .sender
-            .unbounded_send(Message::MarkScopeAsDirty(ScopeId::ROOT));
     }
 }
 

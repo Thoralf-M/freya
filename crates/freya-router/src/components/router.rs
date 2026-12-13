@@ -38,13 +38,8 @@ impl<R: Routable + Clone> Router<R> {
 impl<R: Routable + Clone> Component for Router<R> {
     fn render(&self) -> impl IntoElement {
         use_hook(|| {
-            // Preserve routing state when hot reload resets hook values.
-            if try_consume_own_context::<RouterContext>().is_none() {
-                provide_context(RouterContext::create::<R>(self.0.call()));
-            }
-            if try_consume_own_context::<OutletContext<R>>().is_none() {
-                provide_context(OutletContext::<R>::new());
-            }
+            provide_context(RouterContext::create::<R>(self.0.call()));
+            provide_context(OutletContext::<R>::new());
         });
 
         Outlet::<R>::new()

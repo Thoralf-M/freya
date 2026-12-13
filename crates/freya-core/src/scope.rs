@@ -95,14 +95,6 @@ impl ScopeStorage {
         self.values.clear();
         self.contexts.clear();
     }
-
-    /// Resets only the hooks state, preserving contexts.
-    #[must_use]
-    pub(crate) fn reset_hooks(&mut self) -> Vec<Rc<dyn Any>> {
-        self.current_run = 0;
-        self.current_value = 0;
-        std::mem::take(&mut self.values)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

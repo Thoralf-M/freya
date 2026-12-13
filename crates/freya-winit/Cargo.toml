@@ -143,6 +143,5 @@ gpu = [
 ]
 accessibility = ["dep:accesskit_xplat"]
 hotpath = ["hotpath/hotpath"]
-hotreload = ["freya-core/hotreload"]
 tray = ["dep:tray-icon"]
 tracing = []

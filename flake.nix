@@ -121,7 +121,6 @@
             cargo-nextest
             clang
             cmake
-            dioxus-cli
             emscripten
             git
             curl

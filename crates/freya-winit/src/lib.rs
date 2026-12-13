@@ -166,9 +166,6 @@ fn launch_inner(mut launch_config: LaunchConfig) -> Result<(), LaunchError> {
 
     let waker = waker(Arc::new(FuturesWaker(proxy.clone())));
 
-    #[cfg(feature = "hotreload")]
-    freya_core::hotreload::connect_subsecond();
-
     let global_contexts = GlobalContexts::register();
     global_contexts.insert_context(Platform::new({
         let proxy = proxy.clone();
